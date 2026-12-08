@@ -808,6 +808,29 @@ def test_poll_keeps_looping_after_an_error(api):
     assert prompt.text_template == "Server {name}"
 
 
+@pytest.mark.parametrize("kwargs", [{}, {"label": "l"}])
+def test_poll_rejects_an_invalid_branch_in_the_response(api, kwargs):
+    api.return_value.send_request.side_effect = [
+        (response_data(branch=123), None),
+        asyncio.CancelledError(),
+    ]
+    prompt = Prompt(alias="a")
+    key, value = ("label", "l") if kwargs else ("hash", "latest")
+    run_poll(prompt, key, value, **kwargs)
+    assert prompt.text_template is None
+
+
+def test_pull_ignores_the_branch_in_the_response(api, progress):
+    api.return_value.send_request.return_value = (
+        response_data(branch=123),
+        None,
+    )
+    prompt = Prompt(alias="a")
+    prompt.pull(refresh=None, default_to_cache=False, write_to_cache=False)
+    assert prompt.text_template == "Server {name}"
+    assert prompt.branch is None
+
+
 def test_poll_cancel_propagates(api):
     prompt = Prompt(alias="a")
     prompt._refresh_map = {"hash": {"latest": 3600}}
