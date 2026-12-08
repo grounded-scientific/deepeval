@@ -117,6 +117,10 @@ class CachedPrompt(BaseModel):
 
 class Prompt:
 
+    # Set on the instance after its first failed cache write, so that polling
+    # on an unwritable disk warns once rather than on every refresh.
+    _cache_write_warned = False
+
     def __init__(
         self,
         alias: Optional[str] = None,
@@ -168,7 +172,9 @@ class Prompt:
             self._stop_polling()
         except Exception:
             # Suppress exceptions during cleanup to avoid issues in interpreter shutdown
-            pass
+            logger.debug(
+                "failed to stop prompt polling during cleanup", exc_info=True
+            )
 
     @property
     def hash(self):
@@ -351,8 +357,11 @@ class Prompt:
                             **cache_data[alias][BRANCH_CACHE_KEY][branch]
                         )
             return None
-        except (portalocker.exceptions.LockException, Exception):
+        except Exception:
             # If cache is locked, corrupted or unreadable, return None and let it fetch from API
+            logger.debug(
+                "failed to read prompt cache: alias=%r", alias, exc_info=True
+            )
             return None
 
     def _write_to_cache(
@@ -396,7 +405,12 @@ class Prompt:
                         content = f.read()
                         if content:
                             cache_data = json.loads(content)
-                    except (json.JSONDecodeError, Exception):
+                    except Exception:
+                        logger.warning(
+                            "prompt cache file is unreadable and will be rebuilt: %s",
+                            CACHE_FILE_NAME,
+                            exc_info=True,
+                        )
                         cache_data = {}
 
                 # Ensure the cache structure is initialized properly
@@ -440,11 +454,22 @@ class Prompt:
                 f.flush()
                 os.fsync(f.fileno())
         except portalocker.exceptions.LockException:
-            # If we can't acquire the lock, silently skip caching
-            pass
+            # If we can't acquire the lock, skip caching
+            logger.debug(
+                "prompt cache locked, skipping write: alias=%r key=%s",
+                self.alias,
+                cache_key,
+            )
         except Exception:
-            # If any other error occurs during caching, silently skip
-            pass
+            # Caching must never raise
+            log = logger.debug if self._cache_write_warned else logger.warning
+            self._cache_write_warned = True
+            log(
+                "failed to write prompt cache: alias=%r key=%s",
+                self.alias,
+                cache_key,
+                exc_info=True,
+            )
 
     def _load_from_cache_with_progress(
         self,
@@ -584,7 +609,7 @@ class Prompt:
                         self.tools = cached_prompt.tools
                     return
             except Exception:
-                pass
+                logger.debug("failed to apply cached prompt", exc_info=True)
 
         api = Api(api_key=self.confident_api_key)
         with Progress(
@@ -655,6 +680,11 @@ class Prompt:
                 )
             except Exception:
                 if fallback_to_cache:
+                    logger.debug(
+                        "failed to pull prompt, loading from cache: alias=%r",
+                        self.alias,
+                        exc_info=True,
+                    )
                     self._load_from_cache_with_progress(
                         progress,
                         task_id,
@@ -1145,7 +1175,9 @@ class Prompt:
                     self.tools = response.tools
 
             except Exception:
-                pass
+                logger.warning(
+                    "prompt poll failed: alias=%r", self.alias, exc_info=True
+                )
 
     def _stop_polling(self):
         loop = _polling_loop
