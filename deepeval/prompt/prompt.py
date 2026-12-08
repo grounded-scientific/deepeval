@@ -3,7 +3,6 @@ import time
 import json
 import os
 
-from enum import Enum
 from typing import IO, Optional, List, Dict, Tuple, Type, Literal
 from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn
 from rich.console import Console
@@ -11,7 +10,7 @@ from pydantic import BaseModel, ValidationError
 import asyncio
 import threading
 
-from deepeval.utils import make_model_config, is_read_only_env
+from deepeval.utils import is_read_only_env
 
 from deepeval.prompt.api import (
     PromptHttpResponse,
@@ -38,6 +37,17 @@ from deepeval.prompt.utils import (
     construct_base_model,
     construct_output_schema,
 )
+from deepeval.prompt.helpers import (
+    BRANCH_CACHE_KEY,
+    HASH_CACHE_KEY,
+    LABEL_CACHE_KEY,
+    VERSION_CACHE_KEY,
+    CachedPrompt,
+    CustomEncoder,
+    _cache_lookup,
+    _dump_request_body,
+    _resolve_cache_key,
+)
 from deepeval.confident.api import Api, Endpoints, HttpMethods
 from deepeval.constants import HIDDEN_DIR
 
@@ -53,10 +63,6 @@ else:
     logger.warning("READ_ONLY filesystem: skipping disk cache for prompts.")
 
 CACHE_FILE_NAME = f"{HIDDEN_DIR}/.deepeval-prompt-cache.json"
-VERSION_CACHE_KEY = "version"
-HASH_CACHE_KEY = "hash"
-BRANCH_CACHE_KEY = "branch"
-LABEL_CACHE_KEY = "label"
 
 # Global background event loop for polling
 _polling_loop: Optional[asyncio.AbstractEventLoop] = None
@@ -85,84 +91,6 @@ def _get_or_create_polling_loop() -> asyncio.AbstractEventLoop:
                 time.sleep(0.01)
 
         return _polling_loop
-
-
-class CustomEncoder(json.JSONEncoder):
-    def default(self, obj):
-        if isinstance(obj, Enum):
-            return obj.value
-        elif isinstance(obj, BaseModel):
-            return obj.model_dump(by_alias=True, exclude_none=True)
-        return json.JSONEncoder.default(self, obj)
-
-
-class CachedPrompt(BaseModel):
-    model_config = make_model_config(use_enum_values=True)
-
-    alias: str
-    hash: str
-    version: Optional[str]
-    label: Optional[str] = None
-    branch: Optional[str] = None
-    template: Optional[str]
-    messages_template: Optional[List[PromptMessage]]
-    prompt_id: str
-    type: PromptType
-    interpolation_type: PromptInterpolationType
-    model_settings: Optional[ModelSettings]
-    output_type: Optional[OutputType]
-    output_schema: Optional[OutputSchema]
-    tools: Optional[List[Tool]] = None
-
-
-def _dump_request_body(model: BaseModel) -> Dict:
-    try:
-        return model.model_dump(by_alias=True, exclude_none=True, mode="json")
-    except AttributeError:
-        # Pydantic version below 2.0
-        return model.dict(by_alias=True, exclude_none=True)
-
-
-def _resolve_cache_key(
-    label: Optional[str],
-    version: Optional[str],
-    hash: Optional[str],
-    branch: Optional[str],
-    *,
-    use_branch: bool,
-) -> Tuple[str, str]:
-    """
-    Return the (cache_key, cache_value) a pulled prompt is written under.
-    Only poll() files prompts under their branch (use_branch=True).
-    """
-    if label:
-        return LABEL_CACHE_KEY, label
-    if version:
-        return VERSION_CACHE_KEY, version
-    if use_branch and branch:
-        return BRANCH_CACHE_KEY, branch
-    return HASH_CACHE_KEY, hash or "latest"
-
-
-def _cache_lookup(
-    hash: Optional[str],
-    version: Optional[str],
-    label: Optional[str],
-    branch: Optional[str],
-) -> Tuple[str, str, Optional[str]]:
-    """
-    Return (required_section, section, key) for reading a cached prompt.
-    Reads prefer hash over version over label, unlike _resolve_cache_key.
-    """
-    if hash:
-        return HASH_CACHE_KEY, HASH_CACHE_KEY, hash
-    if version:
-        return VERSION_CACHE_KEY, VERSION_CACHE_KEY, version
-    if label:
-        return LABEL_CACHE_KEY, LABEL_CACHE_KEY, label
-    # Branch lookups require the *hash* section to exist. This looks like a
-    # bug, and is kept so that behaviour does not change.
-    return HASH_CACHE_KEY, BRANCH_CACHE_KEY, branch
 
 
 def _load_cache_for_update(cache_file: IO[str], mode: str) -> Dict:
