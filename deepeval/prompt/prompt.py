@@ -3,15 +3,14 @@ import time
 import json
 import os
 
-from enum import Enum
-from typing import Optional, List, Dict, Tuple, Type, Literal
+from typing import IO, Optional, List, Dict, Tuple, Type, Literal
 from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn
 from rich.console import Console
 from pydantic import BaseModel, ValidationError
 import asyncio
 import threading
 
-from deepeval.utils import make_model_config, is_read_only_env
+from deepeval.utils import is_read_only_env
 
 from deepeval.prompt.api import (
     PromptHttpResponse,
@@ -38,6 +37,17 @@ from deepeval.prompt.utils import (
     construct_base_model,
     construct_output_schema,
 )
+from deepeval.prompt.helpers import (
+    BRANCH_CACHE_KEY,
+    HASH_CACHE_KEY,
+    LABEL_CACHE_KEY,
+    VERSION_CACHE_KEY,
+    CachedPrompt,
+    CustomEncoder,
+    _cache_lookup,
+    _dump_request_body,
+    _resolve_cache_key,
+)
 from deepeval.confident.api import Api, Endpoints, HttpMethods
 from deepeval.constants import HIDDEN_DIR
 
@@ -53,26 +63,6 @@ else:
     logger.warning("READ_ONLY filesystem: skipping disk cache for prompts.")
 
 CACHE_FILE_NAME = f"{HIDDEN_DIR}/.deepeval-prompt-cache.json"
-VERSION_CACHE_KEY = "version"
-HASH_CACHE_KEY = "hash"
-BRANCH_CACHE_KEY = "branch"
-LABEL_CACHE_KEY = "label"
-
-
-def _polling_cache_key(
-    version: Optional[str],
-    label: Optional[str],
-    hash: Optional[str],
-    branch: Optional[str],
-) -> Tuple[str, str]:
-    """The cache key and value a polling task is registered and run under."""
-    if label:
-        return LABEL_CACHE_KEY, label
-    if version:
-        return VERSION_CACHE_KEY, version
-    if branch:
-        return BRANCH_CACHE_KEY, branch
-    return HASH_CACHE_KEY, hash or "latest"
 
 
 # Global background event loop for polling
@@ -104,35 +94,28 @@ def _get_or_create_polling_loop() -> asyncio.AbstractEventLoop:
         return _polling_loop
 
 
-class CustomEncoder(json.JSONEncoder):
-    def default(self, obj):
-        if isinstance(obj, Enum):
-            return obj.value
-        elif isinstance(obj, BaseModel):
-            return obj.model_dump(by_alias=True, exclude_none=True)
-        return json.JSONEncoder.default(self, obj)
-
-
-class CachedPrompt(BaseModel):
-    model_config = make_model_config(use_enum_values=True)
-
-    alias: str
-    hash: str
-    version: Optional[str]
-    label: Optional[str] = None
-    branch: Optional[str] = None
-    template: Optional[str]
-    messages_template: Optional[List[PromptMessage]]
-    prompt_id: str
-    type: PromptType
-    interpolation_type: PromptInterpolationType
-    model_settings: Optional[ModelSettings]
-    output_type: Optional[OutputType]
-    output_schema: Optional[OutputSchema]
-    tools: Optional[List[Tool]] = None
+def _load_cache_for_update(cache_file: IO[str], mode: str) -> Dict:
+    """Return the contents of the locked cache file, or {} if unusable."""
+    if mode != "r+":
+        return {}
+    try:
+        cache_file.seek(0)
+        content = cache_file.read()
+        return json.loads(content) if content else {}
+    except Exception:
+        logger.warning(
+            "prompt cache file is unreadable and will be rebuilt: %s",
+            CACHE_FILE_NAME,
+            exc_info=True,
+        )
+        return {}
 
 
 class Prompt:
+
+    # Set on the instance after its first failed cache write, so that polling
+    # on an unwritable disk warns once rather than on every refresh.
+    _cache_write_warned = False
 
     def __init__(
         self,
@@ -185,7 +168,9 @@ class Prompt:
             self._stop_polling()
         except Exception:
             # Suppress exceptions during cleanup to avoid issues in interpreter shutdown
-            pass
+            logger.debug(
+                "failed to stop prompt polling during cleanup", exc_info=True
+            )
 
     @property
     def hash(self):
@@ -342,41 +327,21 @@ class Prompt:
                 cache_data = json.load(f)
 
             if alias in cache_data:
-                if hash:
-                    if (
-                        HASH_CACHE_KEY in cache_data[alias]
-                        and hash in cache_data[alias][HASH_CACHE_KEY]
-                    ):
-                        return CachedPrompt(
-                            **cache_data[alias][HASH_CACHE_KEY][hash]
-                        )
-                elif version:
-                    if (
-                        VERSION_CACHE_KEY in cache_data[alias]
-                        and version in cache_data[alias][VERSION_CACHE_KEY]
-                    ):
-                        return CachedPrompt(
-                            **cache_data[alias][VERSION_CACHE_KEY][version]
-                        )
-                elif label:
-                    if (
-                        LABEL_CACHE_KEY in cache_data[alias]
-                        and label in cache_data[alias][LABEL_CACHE_KEY]
-                    ):
-                        return CachedPrompt(
-                            **cache_data[alias][LABEL_CACHE_KEY][label]
-                        )
-                elif branch:
-                    if (
-                        HASH_CACHE_KEY in cache_data[alias]
-                        and branch in cache_data[alias][BRANCH_CACHE_KEY]
-                    ):
-                        return CachedPrompt(
-                            **cache_data[alias][BRANCH_CACHE_KEY][branch]
-                        )
+                required, section, key = _cache_lookup(
+                    hash, version, label, branch
+                )
+                if (
+                    key
+                    and required in cache_data[alias]
+                    and key in cache_data[alias][section]
+                ):
+                    return CachedPrompt(**cache_data[alias][section][key])
             return None
-        except (portalocker.exceptions.LockException, Exception):
+        except Exception:
             # If cache is locked, corrupted or unreadable, return None and let it fetch from API
+            logger.debug(
+                "failed to read prompt cache: alias=%r", alias, exc_info=True
+            )
             return None
 
     def _write_to_cache(
@@ -412,16 +377,7 @@ class Prompt:
                 mode=mode,
                 flags=portalocker.LOCK_EX,
             ) as f:
-                # Read existing cache data if file exists and has content
-                cache_data = {}
-                if mode == "r+":
-                    try:
-                        f.seek(0)
-                        content = f.read()
-                        if content:
-                            cache_data = json.loads(content)
-                    except (json.JSONDecodeError, Exception):
-                        cache_data = {}
+                cache_data = _load_cache_for_update(f, mode)
 
                 # Ensure the cache structure is initialized properly
                 if self.alias not in cache_data:
@@ -448,14 +404,13 @@ class Prompt:
                     "tools": tools,
                 }
 
-                if cache_key == HASH_CACHE_KEY:
-                    cache_data[self.alias][cache_key][hash] = cached_entry
-                elif cache_key == VERSION_CACHE_KEY:
-                    cache_data[self.alias][cache_key][version] = cached_entry
-                elif cache_key == BRANCH_CACHE_KEY:
-                    cache_data[self.alias][cache_key][branch] = cached_entry
-                else:
-                    cache_data[self.alias][cache_key][label] = cached_entry
+                # Any other cache_key is filed under the label
+                entry_key = {
+                    HASH_CACHE_KEY: hash,
+                    VERSION_CACHE_KEY: version,
+                    BRANCH_CACHE_KEY: branch,
+                }.get(cache_key, label)
+                cache_data[self.alias][cache_key][entry_key] = cached_entry
 
                 # Write back to cache file
                 f.seek(0)
@@ -464,11 +419,22 @@ class Prompt:
                 f.flush()
                 os.fsync(f.fileno())
         except portalocker.exceptions.LockException:
-            # If we can't acquire the lock, silently skip caching
-            pass
+            # If we can't acquire the lock, skip caching
+            logger.debug(
+                "prompt cache locked, skipping write: alias=%r key=%s",
+                self.alias,
+                cache_key,
+            )
         except Exception:
-            # If any other error occurs during caching, silently skip
-            pass
+            # Caching must never raise
+            log = logger.debug if self._cache_write_warned else logger.warning
+            self._cache_write_warned = True
+            log(
+                "failed to write prompt cache: alias=%r key=%s",
+                self.alias,
+                cache_key,
+                exc_info=True,
+            )
 
     def _load_from_cache_with_progress(
         self,
@@ -490,38 +456,142 @@ class Prompt:
         if not cached_prompt:
             raise ValueError("Unable to fetch prompt and load from cache")
 
-        with self._lock:
-            self._version = cached_prompt.version
-            self._hash = hash
-            self.label = cached_prompt.label
-            self.branch = cached_prompt.branch
-            self.text_template = cached_prompt.template
-            self.messages_template = cached_prompt.messages_template
-            self._prompt_id = cached_prompt.prompt_id
-            self.type = (
-                PromptType(cached_prompt.type) if cached_prompt.type else None
-            )
-            self.interpolation_type = (
-                PromptInterpolationType(cached_prompt.interpolation_type)
-                if cached_prompt.interpolation_type
-                else None
-            )
-            self.model_settings = cached_prompt.model_settings
-            self.output_type = (
-                OutputType(cached_prompt.output_type)
-                if cached_prompt.output_type
-                else None
-            )
-            self.output_schema = construct_base_model(
-                cached_prompt.output_schema
-            )
-            self.tools = cached_prompt.tools
+        self._apply_cached_prompt(
+            cached_prompt, hash_value=hash, set_branch=True
+        )
 
         end_time = time.perf_counter()
         time_taken = format(end_time - start_time, ".2f")
         progress.update(
             task_id,
             description=f"{progress.tasks[task_id].description}[rgb(25,227,160)]Loaded from cache! ({time_taken}s)",
+        )
+
+    def _apply_cached_prompt(
+        self,
+        cached: CachedPrompt,
+        *,
+        hash_value: Optional[str],
+        set_branch: bool,
+    ):
+        """Copy a cached prompt onto this instance. Takes self._lock."""
+        with self._lock:
+            self._version = cached.version
+            self._hash = hash_value
+            self.label = cached.label
+            if set_branch:
+                self.branch = cached.branch
+            self.text_template = cached.template
+            self.messages_template = cached.messages_template
+            self._prompt_id = cached.prompt_id
+            self.type = PromptType(cached.type) if cached.type else None
+            self.interpolation_type = (
+                PromptInterpolationType(cached.interpolation_type)
+                if cached.interpolation_type
+                else None
+            )
+            self.model_settings = cached.model_settings
+            self.output_type = (
+                OutputType(cached.output_type) if cached.output_type else None
+            )
+            self.output_schema = construct_base_model(cached.output_schema)
+            self.tools = cached.tools
+
+    def _apply_response(
+        self,
+        response: PromptHttpResponse,
+        *,
+        hash_value: Optional[str],
+        set_branch: bool,
+    ):
+        """Copy a server response onto this instance. Takes self._lock."""
+        with self._lock:
+            self._version = response.version
+            self.label = response.label
+            self._hash = hash_value
+            if set_branch:
+                self.branch = response.branch
+            self.text_template = response.text
+            self.messages_template = response.messages
+            self._prompt_id = response.id
+            self.type = response.type
+            self.interpolation_type = response.interpolation_type
+            self.model_settings = response.model_settings
+            self.output_type = response.output_type
+            self.output_schema = construct_base_model(response.output_schema)
+            self.tools = response.tools
+
+    def _fetch_prompt(
+        self,
+        api: Api,
+        version: Optional[str],
+        label: Optional[str],
+        hash: Optional[str],
+        branch: Optional[str],
+        *,
+        include_branch: bool,
+    ) -> PromptHttpResponse:
+        """Request a prompt by label, else version, else commit hash."""
+        if label:
+            data, _ = api.send_request(
+                method=HttpMethods.GET,
+                endpoint=Endpoints.PROMPTS_LABEL_ENDPOINT,
+                url_params={"alias": self.alias, "label": label},
+            )
+        elif version:
+            data, _ = api.send_request(
+                method=HttpMethods.GET,
+                endpoint=Endpoints.PROMPTS_VERSION_ID_ENDPOINT,
+                url_params={"alias": self.alias, "version": version},
+            )
+        else:
+            data, _ = api.send_request(
+                method=HttpMethods.GET,
+                endpoint=Endpoints.PROMPTS_COMMIT_HASH_ENDPOINT,
+                url_params={"alias": self.alias, "hash": hash or "latest"},
+                params={"branch": branch or self.branch},
+            )
+
+        # Passed to the constructor, not assigned later, so it is validated
+        extra = {"branch": data.get("branch", None)} if include_branch else {}
+        return PromptHttpResponse(
+            id=data["id"],
+            hash=data["hash"],
+            version=data.get("version", None),
+            label=data.get("label", None),
+            text=data.get("text", None),
+            messages=data.get("messages", None),
+            type=data["type"],
+            interpolation_type=data["interpolationType"],
+            model_settings=data.get("modelSettings", None),
+            output_type=data.get("outputType", None),
+            output_schema=data.get("outputSchema", None),
+            tools=data.get("tools", None),
+            **extra,
+        )
+
+    def _cache_response(
+        self,
+        cache_key: str,
+        response: PromptHttpResponse,
+        *,
+        branch: Optional[str],
+    ):
+        self._write_to_cache(
+            cache_key=cache_key,
+            version=response.version,
+            label=response.label,
+            hash=response.hash,
+            branch=branch,
+            text_template=response.text,
+            messages_template=response.messages,
+            prompt_id=response.id,
+            type=response.type,
+            interpolation_type=response.interpolation_type,
+            model_settings=response.model_settings,
+            output_type=response.output_type,
+            output_schema=response.output_schema,
+            tools=response.tools,
         )
 
     ############################################
@@ -541,17 +611,11 @@ class Prompt:
     ):
         should_write_on_first_fetch = False
         if refresh:
-            # Check if we need to bootstrap the cache
-            cached_prompt = self._read_from_cache(
-                self.alias,
-                version=version,
-                label=label,
-                hash=hash,
-                branch=branch,
+            # Check if we need to bootstrap the cache. This happens before the
+            # alias check below.
+            should_write_on_first_fetch = self._needs_cache_bootstrap(
+                version, label, hash, branch
             )
-            if cached_prompt is None:
-                # No cache exists, so we should write after fetching to bootstrap
-                should_write_on_first_fetch = True
             write_to_cache = False  # Polling will handle subsequent writes
 
         if self.alias is None:
@@ -561,55 +625,103 @@ class Prompt:
 
         # Manage background prompt polling
         if refresh:
-            loop = _get_or_create_polling_loop()
-            asyncio.run_coroutine_threadsafe(
-                self.create_polling_task(version, label, hash, branch, refresh),
-                loop,
+            self._start_polling(version, label, hash, branch, refresh)
+
+        if default_to_cache and self._pull_from_cache(
+            version, label, hash, branch
+        ):
+            return
+
+        # Write to cache if explicitly requested OR if we need to bootstrap cache for refresh mode
+        self._pull_from_api(
+            version,
+            label,
+            hash,
+            branch,
+            fallback_to_cache=fallback_to_cache,
+            write_to_cache=write_to_cache or should_write_on_first_fetch,
+        )
+
+    def _needs_cache_bootstrap(
+        self,
+        version: Optional[str],
+        label: Optional[str],
+        hash: Optional[str],
+        branch: Optional[str],
+    ) -> bool:
+        cached_prompt = self._read_from_cache(
+            self.alias,
+            version=version,
+            label=label,
+            hash=hash,
+            branch=branch,
+        )
+        return cached_prompt is None
+
+    def _start_polling(
+        self,
+        version: Optional[str],
+        label: Optional[str],
+        hash: Optional[str],
+        branch: Optional[str],
+        refresh: int,
+    ):
+        loop = _get_or_create_polling_loop()
+        asyncio.run_coroutine_threadsafe(
+            self.create_polling_task(version, label, hash, branch, refresh),
+            loop,
+        )
+
+    def _pull_from_cache(
+        self,
+        version: Optional[str],
+        label: Optional[str],
+        hash: Optional[str],
+        branch: Optional[str],
+    ) -> bool:
+        """Apply the cached prompt if there is a usable one. Never raises."""
+        try:
+            cached_prompt = self._read_from_cache(
+                self.alias,
+                version=version,
+                label=label,
+                hash=hash,
+                branch=branch,
             )
-
-        if default_to_cache:
-            try:
-                cached_prompt = self._read_from_cache(
-                    self.alias,
-                    version=version,
-                    label=label,
-                    hash=hash,
-                    branch=branch,
+            if cached_prompt:
+                # Unlike the API fallback, this leaves self.branch alone
+                self._apply_cached_prompt(
+                    cached_prompt, hash_value=hash, set_branch=False
                 )
-                if cached_prompt:
-                    with self._lock:
-                        self._version = cached_prompt.version
-                        self._hash = hash
-                        self.label = cached_prompt.label
-                        self.text_template = cached_prompt.template
-                        self.messages_template = cached_prompt.messages_template
-                        self._prompt_id = cached_prompt.prompt_id
-                        self.type = (
-                            PromptType(cached_prompt.type)
-                            if cached_prompt.type
-                            else None
-                        )
-                        self.interpolation_type = (
-                            PromptInterpolationType(
-                                cached_prompt.interpolation_type
-                            )
-                            if cached_prompt.interpolation_type
-                            else None
-                        )
-                        self.model_settings = cached_prompt.model_settings
-                        self.output_type = (
-                            OutputType(cached_prompt.output_type)
-                            if cached_prompt.output_type
-                            else None
-                        )
-                        self.output_schema = construct_base_model(
-                            cached_prompt.output_schema
-                        )
-                        self.tools = cached_prompt.tools
-                    return
-            except Exception:
-                pass
+                return True
+        except Exception:
+            logger.debug("failed to apply cached prompt", exc_info=True)
+        return False
 
+    def _pull_hint(
+        self,
+        version: Optional[str],
+        label: Optional[str],
+        hash: Optional[str],
+        branch: Optional[str],
+    ) -> str:
+        if label:
+            return f"label={label}"
+        if version:
+            return f"version={version}"
+        branch_name = branch or self.branch
+        return f"hash={hash or 'latest'}, branch={branch_name or 'main'}"
+
+    def _pull_from_api(
+        self,
+        version: Optional[str],
+        label: Optional[str],
+        hash: Optional[str],
+        branch: Optional[str],
+        *,
+        fallback_to_cache: bool,
+        write_to_cache: bool,
+    ):
         api = Api(api_key=self.confident_api_key)
         with Progress(
             SpinnerColumn(style="rgb(106,0,255)"),
@@ -617,68 +729,24 @@ class Prompt:
             TextColumn("[progress.description]{task.description}"),
             transient=False,
         ) as progress:
-            if label:
-                HINT_TEXT = f"label={label}"
-            elif version:
-                HINT_TEXT = f"version={version}"
-            else:
-                branch_name = branch or self.branch
-                HINT_TEXT = (
-                    f"hash={hash or 'latest'}, branch={branch_name or 'main'}"
-                )
-
+            hint = self._pull_hint(version, label, hash, branch)
             task_id = progress.add_task(
-                f"Pulling [rgb(106,0,255)]'{self.alias}' ({HINT_TEXT})[/rgb(106,0,255)] from Confident AI...",
+                f"Pulling [rgb(106,0,255)]'{self.alias}' ({hint})[/rgb(106,0,255)] from Confident AI...",
                 total=100,
             )
 
             start_time = time.perf_counter()
             try:
-                if label:
-                    data, _ = api.send_request(
-                        method=HttpMethods.GET,
-                        endpoint=Endpoints.PROMPTS_LABEL_ENDPOINT,
-                        url_params={
-                            "alias": self.alias,
-                            "label": label,
-                        },
-                    )
-                elif version:
-                    data, _ = api.send_request(
-                        method=HttpMethods.GET,
-                        endpoint=Endpoints.PROMPTS_VERSION_ID_ENDPOINT,
-                        url_params={
-                            "alias": self.alias,
-                            "version": version,
-                        },
-                    )
-                else:
-                    data, _ = api.send_request(
-                        method=HttpMethods.GET,
-                        endpoint=Endpoints.PROMPTS_COMMIT_HASH_ENDPOINT,
-                        url_params={
-                            "alias": self.alias,
-                            "hash": hash or "latest",
-                        },
-                        params={"branch": branch or self.branch},
-                    )
-
-                response = PromptHttpResponse(
-                    id=data["id"],
-                    hash=data["hash"],
-                    version=data.get("version", None),
-                    label=data.get("label", None),
-                    text=data.get("text", None),
-                    messages=data.get("messages", None),
-                    type=data["type"],
-                    interpolation_type=data["interpolationType"],
-                    model_settings=data.get("modelSettings", None),
-                    output_type=data.get("outputType", None),
-                    output_schema=data.get("outputSchema", None),
-                    tools=data.get("tools", None),
+                response = self._fetch_prompt(
+                    api, version, label, hash, branch, include_branch=False
                 )
             except Exception:
                 if fallback_to_cache:
+                    logger.debug(
+                        "failed to pull prompt, loading from cache: alias=%r",
+                        self.alias,
+                        exc_info=True,
+                    )
                     self._load_from_cache_with_progress(
                         progress,
                         task_id,
@@ -691,21 +759,9 @@ class Prompt:
                     return
                 raise
 
-            with self._lock:
-                self._hash = response.hash
-                self._version = response.version
-                self.label = response.label
-                self.text_template = response.text
-                self.messages_template = response.messages
-                self._prompt_id = response.id
-                self.type = response.type
-                self.interpolation_type = response.interpolation_type
-                self.model_settings = response.model_settings
-                self.output_type = response.output_type
-                self.output_schema = construct_base_model(
-                    response.output_schema
-                )
-                self.tools = response.tools
+            self._apply_response(
+                response, hash_value=response.hash, set_branch=False
+            )
 
             end_time = time.perf_counter()
             time_taken = format(end_time - start_time, ".2f")
@@ -713,30 +769,11 @@ class Prompt:
                 task_id,
                 description=f"{progress.tasks[task_id].description}[rgb(25,227,160)]Done! ({time_taken}s)",
             )
-            # Write to cache if explicitly requested OR if we need to bootstrap cache for refresh mode
-            if write_to_cache or should_write_on_first_fetch:
-                if label:
-                    cache_key = LABEL_CACHE_KEY
-                elif version:
-                    cache_key = VERSION_CACHE_KEY
-                else:
-                    cache_key = HASH_CACHE_KEY
-                self._write_to_cache(
-                    cache_key=cache_key,
-                    version=response.version,
-                    label=response.label,
-                    hash=response.hash,
-                    branch=branch,
-                    text_template=response.text,
-                    messages_template=response.messages,
-                    prompt_id=response.id,
-                    type=response.type,
-                    interpolation_type=response.interpolation_type,
-                    model_settings=response.model_settings,
-                    output_type=response.output_type,
-                    output_schema=response.output_schema,
-                    tools=response.tools,
+            if write_to_cache:
+                cache_key, _ = _resolve_cache_key(
+                    label, version, hash, branch, use_branch=False
                 )
+                self._cache_response(cache_key, response, branch=branch)
 
     def create_version(
         self, hash: Optional[str] = None, _verbose: Optional[bool] = True
@@ -746,14 +783,7 @@ class Prompt:
                 "Prompt alias is not set. Please set an alias to continue."
             )
 
-        body = PromptCreateVersion(hash=hash)
-        try:
-            body = body.model_dump(
-                by_alias=True, exclude_none=True, mode="json"
-            )
-        except AttributeError:
-            # Pydantic version below 2.0
-            body = body.dict(by_alias=True, exclude_none=True)
+        body = _dump_request_body(PromptCreateVersion(hash=hash))
 
         api = Api(api_key=self.confident_api_key)
 
@@ -794,32 +824,22 @@ class Prompt:
             raise ValueError(
                 "Prompt alias is not set or is empty. Please set an alias to continue."
             )
-        text_template = text or self.text_template
-        messages_template = messages or self.messages_template
-        if text_template is None and messages_template is None:
-            raise ValueError("Either text or messages must be provided")
-        if text_template is not None and messages_template is not None:
-            raise ValueError("Only one of text or messages can be provided")
-
-        body = PromptPushRequest(
-            alias=self.alias,
-            text=text_template,
-            messages=messages_template,
-            interpolation_type=interpolation_type or self.interpolation_type,
-            model_settings=model_settings or self.model_settings,
-            output_type=output_type or self.output_type,
-            output_schema=construct_output_schema(output_schema)
-            or construct_output_schema(self.output_schema),
-            tools=tools if tools is not None else self.tools,
-            branch=branch or self.branch,
+        text_template, messages_template = self._templates_to_push(
+            text, messages
         )
-        try:
-            body = body.model_dump(
-                by_alias=True, exclude_none=True, mode="json"
+
+        body = _dump_request_body(
+            self._build_push_request(
+                text_template,
+                messages_template,
+                interpolation_type=interpolation_type,
+                model_settings=model_settings,
+                output_type=output_type,
+                output_schema=output_schema,
+                tools=tools,
+                branch=branch,
             )
-        except AttributeError:
-            # Pydantic version below 2.0
-            body = body.dict(by_alias=True, exclude_none=True)
+        )
 
         api = Api(api_key=self.confident_api_key)
         data, link = api.send_request(
@@ -831,24 +851,86 @@ class Prompt:
         commits = self._get_commits()
 
         if link and commits:
-            self._prompt_id = prompt_id
-            self._hash = commits[0].hash
-            self.text_template = text_template
-            self.messages_template = messages_template
-            self.interpolation_type = (
-                interpolation_type or self.interpolation_type
+            self._apply_pushed_prompt(
+                prompt_id,
+                commits[0].hash,
+                text_template,
+                messages_template,
+                interpolation_type=interpolation_type,
+                model_settings=model_settings,
+                output_type=output_type,
+                output_schema=output_schema,
+                tools=tools,
             )
-            self.model_settings = model_settings or self.model_settings
-            self.output_type = output_type or self.output_type
-            self.output_schema = output_schema or self.output_schema
-            self.tools = tools if tools is not None else self.tools
-            self.type = PromptType.TEXT if text_template else PromptType.LIST
             if _verbose:
                 console = Console()
                 console.print(
                     "✅ Prompt successfully pushed to Confident AI! View at "
                     f"[link={link}]{link}[/link]"
                 )
+
+    def _templates_to_push(
+        self,
+        text: Optional[str],
+        messages: Optional[List[PromptMessage]],
+    ) -> Tuple[Optional[str], Optional[List[PromptMessage]]]:
+        text_template = text or self.text_template
+        messages_template = messages or self.messages_template
+        if text_template is None and messages_template is None:
+            raise ValueError("Either text or messages must be provided")
+        if text_template is not None and messages_template is not None:
+            raise ValueError("Only one of text or messages can be provided")
+        return text_template, messages_template
+
+    def _build_push_request(
+        self,
+        text_template: Optional[str],
+        messages_template: Optional[List[PromptMessage]],
+        *,
+        interpolation_type: Optional[PromptInterpolationType],
+        model_settings: Optional[ModelSettings],
+        output_type: Optional[OutputType],
+        output_schema: Optional[Type[BaseModel]],
+        tools: Optional[List[Tool]],
+        branch: Optional[str],
+    ) -> PromptPushRequest:
+        """Arguments left unset fall back to this instance's values."""
+        return PromptPushRequest(
+            alias=self.alias,
+            text=text_template,
+            messages=messages_template,
+            interpolation_type=interpolation_type or self.interpolation_type,
+            model_settings=model_settings or self.model_settings,
+            output_type=output_type or self.output_type,
+            output_schema=construct_output_schema(output_schema)
+            or construct_output_schema(self.output_schema),
+            tools=tools if tools is not None else self.tools,
+            branch=branch or self.branch,
+        )
+
+    def _apply_pushed_prompt(
+        self,
+        prompt_id: Optional[str],
+        commit_hash: str,
+        text_template: Optional[str],
+        messages_template: Optional[List[PromptMessage]],
+        *,
+        interpolation_type: Optional[PromptInterpolationType],
+        model_settings: Optional[ModelSettings],
+        output_type: Optional[OutputType],
+        output_schema: Optional[Type[BaseModel]],
+        tools: Optional[List[Tool]],
+    ):
+        self._prompt_id = prompt_id
+        self._hash = commit_hash
+        self.text_template = text_template
+        self.messages_template = messages_template
+        self.interpolation_type = interpolation_type or self.interpolation_type
+        self.model_settings = model_settings or self.model_settings
+        self.output_type = output_type or self.output_type
+        self.output_schema = output_schema or self.output_schema
+        self.tools = tools if tools is not None else self.tools
+        self.type = PromptType.TEXT if text_template else PromptType.LIST
 
     def update(
         self,
@@ -917,19 +999,13 @@ class Prompt:
 
         api = Api(api_key=self.confident_api_key)
 
-        body = PromptCreateBranchRequest(branch=branch)
-        try:
-            body_dict = body.model_dump(
-                by_alias=True, exclude_none=True, mode="json"
-            )
-        except AttributeError:
-            body_dict = body.dict(by_alias=True, exclude_none=True)
+        body = _dump_request_body(PromptCreateBranchRequest(branch=branch))
 
         data, link = api.send_request(
             method=HttpMethods.POST,
             endpoint=Endpoints.PROMPTS_BRANCHES_ENDPOINT,
             url_params={"alias": self.alias},
-            body=body_dict,
+            body=body,
         )
 
         self.branch = branch
@@ -958,19 +1034,13 @@ class Prompt:
 
         api = Api(api_key=self.confident_api_key)
 
-        body = PromptUpdateBranchRequest(name=name)
-        try:
-            body_dict = body.model_dump(
-                by_alias=True, exclude_none=True, mode="json"
-            )
-        except AttributeError:
-            body_dict = body.dict(by_alias=True, exclude_none=True)
+        body = _dump_request_body(PromptUpdateBranchRequest(name=name))
 
         api.send_request(
             method=HttpMethods.PUT,
             endpoint=Endpoints.PROMPTS_BRANCH_ENDPOINT,
             url_params={"alias": self.alias, "name": branch_to_update},
-            body=body_dict,
+            body=body,
         )
 
         # If we just renamed the branch this instance is tracking, update the instance state
@@ -1026,24 +1096,24 @@ class Prompt:
         refresh: Optional[int] = 60,
     ):
         # If polling task doesn't exist, start it
-        CACHE_KEY, cache_value = _polling_cache_key(
-            version, label, hash, branch
+        cache_key, cache_value = _resolve_cache_key(
+            label, version, hash, branch, use_branch=True
         )
 
         # Initialize nested dicts if they don't exist
-        if CACHE_KEY not in self._polling_tasks:
-            self._polling_tasks[CACHE_KEY] = {}
-        if CACHE_KEY not in self._refresh_map:
-            self._refresh_map[CACHE_KEY] = {}
+        if cache_key not in self._polling_tasks:
+            self._polling_tasks[cache_key] = {}
+        if cache_key not in self._refresh_map:
+            self._refresh_map[cache_key] = {}
 
         polling_task: Optional[asyncio.Task] = self._polling_tasks[
-            CACHE_KEY
+            cache_key
         ].get(cache_value)
 
         if refresh:
-            self._refresh_map[CACHE_KEY][cache_value] = refresh
+            self._refresh_map[cache_key][cache_value] = refresh
             if not polling_task:
-                self._polling_tasks[CACHE_KEY][cache_value] = (
+                self._polling_tasks[cache_key][cache_value] = (
                     asyncio.create_task(self.poll(version, label, hash, branch))
                 )
 
@@ -1051,10 +1121,10 @@ class Prompt:
         else:
             if polling_task:
                 polling_task.cancel()
-            if cache_value in self._polling_tasks[CACHE_KEY]:
-                self._polling_tasks[CACHE_KEY].pop(cache_value)
-            if cache_value in self._refresh_map[CACHE_KEY]:
-                self._refresh_map[CACHE_KEY].pop(cache_value)
+            if cache_value in self._polling_tasks[cache_key]:
+                self._polling_tasks[cache_key].pop(cache_value)
+            if cache_value in self._refresh_map[cache_key]:
+                self._refresh_map[cache_key].pop(cache_value)
 
     async def poll(
         self,
@@ -1063,98 +1133,40 @@ class Prompt:
         hash: Optional[str] = None,
         branch: Optional[str] = None,
     ):
-        CACHE_KEY, cache_value = _polling_cache_key(
-            version, label, hash, branch
+        cache_key, cache_value = _resolve_cache_key(
+            label, version, hash, branch, use_branch=True
         )
 
         while True:
-            await asyncio.sleep(self._refresh_map[CACHE_KEY][cache_value])
+            await asyncio.sleep(self._refresh_map[cache_key][cache_value])
 
             api = Api(api_key=self.confident_api_key)
             try:
-                if label:
-                    data, _ = api.send_request(
-                        method=HttpMethods.GET,
-                        endpoint=Endpoints.PROMPTS_LABEL_ENDPOINT,
-                        url_params={
-                            "alias": self.alias,
-                            "label": label,
-                        },
-                    )
-                elif version:
-                    data, _ = api.send_request(
-                        method=HttpMethods.GET,
-                        endpoint=Endpoints.PROMPTS_VERSION_ID_ENDPOINT,
-                        url_params={
-                            "alias": self.alias,
-                            "version": version,
-                        },
-                    )
-                else:
-                    data, _ = api.send_request(
-                        method=HttpMethods.GET,
-                        endpoint=Endpoints.PROMPTS_COMMIT_HASH_ENDPOINT,
-                        url_params={
-                            "alias": self.alias,
-                            "hash": hash or "latest",
-                        },
-                        params={"branch": branch or self.branch},
-                    )
-
-                response = PromptHttpResponse(
-                    id=data["id"],
-                    version=data.get("version", None),
-                    hash=data["hash"],
-                    label=data.get("label", None),
-                    text=data.get("text", None),
-                    messages=data.get("messages", None),
-                    type=data["type"],
-                    interpolation_type=data["interpolationType"],
-                    model_settings=data.get("modelSettings", None),
-                    output_type=data.get("outputType", None),
-                    output_schema=data.get("outputSchema", None),
-                    tools=data.get("tools", None),
-                    branch=data.get("branch", None),
+                response = self._fetch_prompt(
+                    api, version, label, hash, branch, include_branch=True
                 )
 
                 # Update the cache with fresh data from server
-                self._write_to_cache(
-                    cache_key=CACHE_KEY,
-                    version=response.version,
-                    label=response.label,
-                    hash=response.hash,
-                    branch=response.branch,
-                    text_template=response.text,
-                    messages_template=response.messages,
-                    prompt_id=response.id,
-                    type=response.type,
-                    interpolation_type=response.interpolation_type,
-                    model_settings=response.model_settings,
-                    output_type=response.output_type,
-                    output_schema=response.output_schema,
-                    tools=response.tools,
+                self._cache_response(
+                    cache_key, response, branch=response.branch
                 )
 
                 # Update in-memory properties with fresh data (thread-safe)
-                with self._lock:
-                    self._version = response.version
-                    self.label = response.label
-                    self._hash = hash
-                    self.branch = response.branch
-                    self.text_template = response.text
-                    self.messages_template = response.messages
-                    self._prompt_id = response.id
-                    self.type = response.type
-                    self.interpolation_type = response.interpolation_type
-                    self.model_settings = response.model_settings
-                    self.output_type = response.output_type
-                    self.output_schema = construct_base_model(
-                        response.output_schema
-                    )
-                    self.tools = response.tools
+                self._apply_response(response, hash_value=hash, set_branch=True)
 
-            except Exception:
-                pass
+            except Exception as error:
+                # The traceback can quote the response, which may contain
+                # prompt text, so it is logged at DEBUG only.
+                logger.warning(
+                    "prompt poll failed: alias=%r error=%s",
+                    self.alias,
+                    type(error).__name__,
+                )
+                logger.debug(
+                    "prompt poll failure details: alias=%r",
+                    self.alias,
+                    exc_info=True,
+                )
 
     def _stop_polling(self):
         loop = _polling_loop
