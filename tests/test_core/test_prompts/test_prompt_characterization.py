@@ -249,7 +249,7 @@ def test_load_txt(tmp_path):
     assert prompt.alias == "greeting"
     assert prompt.text_template == "Hi {name}"
     assert prompt.messages_template is None
-    assert prompt.type is None
+    assert prompt.type == PromptType.TEXT
 
 
 @pytest.mark.parametrize(
@@ -265,7 +265,7 @@ def test_load_json_messages(tmp_path, payload, messages_key):
     assert prompt.alias == "chat"
     assert prompt.messages_template == result
     assert prompt.text_template is None
-    assert prompt.type == PromptType.TEXT
+    assert prompt.type == PromptType.LIST
 
 
 def test_load_errors(tmp_path):
@@ -573,8 +573,9 @@ def test_pull_cache_key(monkeypatch, api, progress, kwargs, cache_key):
     [
         (("v", "l", "h", "b"), "label", "l"),
         (("v", None, "h", "b"), "version", "v"),
-        ((None, None, "h", "b"), "hash", "h"),
-        ((None, None, None, "b"), "hash", "latest"),
+        # A branch is registered under the branch, as poll() looks it up.
+        ((None, None, "h", "b"), "branch", "b"),
+        ((None, None, None, "b"), "branch", "b"),
         ((None, None, None, None), "hash", "latest"),
     ],
 )

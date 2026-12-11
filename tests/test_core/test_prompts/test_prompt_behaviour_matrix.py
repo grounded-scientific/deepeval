@@ -10,11 +10,16 @@ recording covers:
   pull       every combination of version, label, hash and branch
   poll       the same, with the cache key poll() itself derives
   polling    what create_polling_task() registers and whether poll() can then
-             find it (this is where branch-only polling is known to fail)
+             find it
   cache      which entry a lookup returns, and where a write files its entry
   push       text, messages, interpolation type and branch, from the arguments
              and from the instance
   pull flow  cache and API outcomes with every flag combination
+
+Two cases differ on purpose, because main fixed branch-only polling after
+d21b698 (create_polling_task() now registers under the branch, as poll() looks
+it up). They are listed in INTENDED_CHANGES below instead of being re-recorded,
+so the recording stays a record of the old behaviour.
 
 To re-record (only ever on the commit whose behaviour should be the reference):
 
@@ -537,6 +542,27 @@ RECORDERS = {
 }
 
 
+# Behaviour that changed on purpose after the recording was made. Each entry
+# must really differ from the recording, so a stale entry fails the test.
+BRANCH_POLLING_FIXED = {
+    "poll": {"message": "", "raised": "CancelledError"},
+    "registered": {"branch": ["b"]},
+    "requests": 2,
+}
+INTENDED_CHANGES = {
+    "polling_tasks": {
+        "branch=b": {
+            **BRANCH_POLLING_FIXED,
+            "task_args": [[None, None, None, "b"]],
+        },
+        "hash=h,branch=b": {
+            **BRANCH_POLLING_FIXED,
+            "task_args": [[None, None, "h", "b"]],
+        },
+    }
+}
+
+
 @pytest.fixture(scope="module")
 def golden():
     if UPDATE:
@@ -571,7 +597,10 @@ def test_behaviour_matches_the_recording_from_before_the_refactor(
         return
 
     assert area in golden, f"no recording for {area}"
-    expected = golden[area]
+    expected = dict(golden[area])
+    for case, changed in INTENDED_CHANGES.get(area, {}).items():
+        assert expected[case] != changed, f"{case!r} no longer differs"
+        expected[case] = changed
     assert sorted(now) == sorted(expected), "different set of cases"
     differing = [key for key in expected if now[key] != expected[key]]
     assert not differing, (

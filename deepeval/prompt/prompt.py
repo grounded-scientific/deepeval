@@ -64,6 +64,7 @@ else:
 
 CACHE_FILE_NAME = f"{HIDDEN_DIR}/.deepeval-prompt-cache.json"
 
+
 # Global background event loop for polling
 _polling_loop: Optional[asyncio.AbstractEventLoop] = None
 _polling_thread: Optional[threading.Thread] = None
@@ -209,6 +210,8 @@ class Prompt:
             data = json.loads(content)
         except (TypeError, json.JSONDecodeError):
             self.text_template = content
+            self.type = PromptType.TEXT
+            self.messages_template = None
             return content
 
         text_template = None
@@ -230,6 +233,11 @@ class Prompt:
 
         self.text_template = text_template
         self.messages_template = messages_template
+        self.type = (
+            PromptType.LIST
+            if messages_template is not None
+            else PromptType.TEXT
+        )
         return text_template or messages_template
 
     def interpolate(self, **kwargs):
@@ -896,7 +904,7 @@ class Prompt:
             output_type=output_type or self.output_type,
             output_schema=construct_output_schema(output_schema)
             or construct_output_schema(self.output_schema),
-            tools=tools or self.tools,
+            tools=tools if tools is not None else self.tools,
             branch=branch or self.branch,
         )
 
@@ -921,7 +929,7 @@ class Prompt:
         self.model_settings = model_settings or self.model_settings
         self.output_type = output_type or self.output_type
         self.output_schema = output_schema or self.output_schema
-        self.tools = tools or self.tools
+        self.tools = tools if tools is not None else self.tools
         self.type = PromptType.TEXT if text_template else PromptType.LIST
 
     def update(
@@ -1089,7 +1097,7 @@ class Prompt:
     ):
         # If polling task doesn't exist, start it
         cache_key, cache_value = _resolve_cache_key(
-            label, version, hash, branch, use_branch=False
+            label, version, hash, branch, use_branch=True
         )
 
         # Initialize nested dicts if they don't exist
@@ -1125,8 +1133,6 @@ class Prompt:
         hash: Optional[str] = None,
         branch: Optional[str] = None,
     ):
-        # create_polling_task() does not use the branch here (use_branch=False),
-        # so for branch-only polling the two disagree. Kept as is.
         cache_key, cache_value = _resolve_cache_key(
             label, version, hash, branch, use_branch=True
         )

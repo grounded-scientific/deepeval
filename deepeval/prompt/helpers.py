@@ -73,8 +73,9 @@ def _resolve_cache_key(
     use_branch: bool,
 ) -> Tuple[str, str]:
     """
-    Return the (cache_key, cache_value) a pulled prompt is written under.
-    Only poll() files prompts under their branch (use_branch=True).
+    Return the (cache_key, cache_value) a prompt is written, or polled, under.
+    Polling files prompts under their branch (use_branch=True), and so must
+    the task registered for it; pull() does not (use_branch=False).
     """
     if label:
         return LABEL_CACHE_KEY, label

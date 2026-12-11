@@ -158,6 +158,30 @@ def test_push_arguments_beat_the_instance(api):
     assert body["branch"] == "arg-branch"
 
 
+def test_push_an_empty_tools_list_replaces_the_instances_tools(api):
+    """An explicit empty list clears tools; only None falls back."""
+    tool = Tool(
+        id="t1",
+        name="search",
+        description="d",
+        mode="STRICT",
+        structured_schema=prompt_mod.construct_output_schema(Answer),
+    )
+
+    def pushed(**kwargs):
+        api.reset_mock()
+        push_responses(api)
+        prompt = Prompt(alias="a")
+        prompt.tools = [tool]
+        prompt.push(text="Hi", _verbose=False, **kwargs)
+        return requests(api)[0].kwargs["body"].get("tools"), prompt.tools
+
+    assert pushed(tools=[]) == ([], [])
+    body_tools, kept = pushed(tools=None)
+    assert [t["name"] for t in body_tools] == ["search"]
+    assert kept == [tool]
+
+
 def test_push_default_interpolation_type_overrides_the_instance(api):
     """push() defaults to FSTRING, so the instance's type is used only when
     None is passed explicitly."""
