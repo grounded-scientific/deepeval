@@ -5,11 +5,9 @@ The refactor made Prompt log errors it used to swallow. A log line can be
 shipped to a third party, so these check that no prompt text and no API key
 reaches one, and that ordinary use is quiet.
 
-One test is marked xfail(strict=True): a failed poll logs its traceback at
-WARNING level, and when the response failed validation the traceback carries
-the offending part of the response, which can be prompt text. It is strict, so
-fixing that (log the traceback at DEBUG, or only the exception type at
-WARNING) turns it into a failure that says to remove the marker.
+A failed poll logs only the exception type at WARNING. Its traceback goes to
+DEBUG, because when a response fails validation the traceback quotes the
+offending part of the response, which can be prompt text.
 """
 
 import asyncio
@@ -190,22 +188,31 @@ def test_log_messages_never_contain_the_api_key(api, caplog, monkeypatch):
     assert all(SECRET_KEY not in everything_in(r) for r in records)
 
 
-def test_a_failed_poll_logs_one_warning_with_a_fixed_message(api, caplog):
+def test_a_failed_poll_warns_with_the_error_type_and_no_traceback(api, caplog):
     caplog.set_level(logging.WARNING, logger=LOGGER)
     failing_poll(api, response_with_secret_in_an_invalid_field())
     warnings_seen = emitted(caplog, logging.WARNING)
     assert len(warnings_seen) == 1
-    assert warnings_seen[0].getMessage() == "prompt poll failed: alias='a'"
+    assert (
+        warnings_seen[0].getMessage()
+        == "prompt poll failed: alias='a' error=ValidationError"
+    )
+    assert warnings_seen[0].exc_info is None
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="a failed poll logs its traceback at WARNING, and a response that "
-    "fails validation puts the offending content (here, prompt text) in it",
-)
 def test_a_failed_poll_does_not_put_response_text_in_a_warning(api, caplog):
     caplog.set_level(logging.WARNING, logger=LOGGER)
     failing_poll(api, response_with_secret_in_an_invalid_field())
     warnings_seen = emitted(caplog, logging.WARNING)
     assert warnings_seen
     assert all(SECRET_TEXT not in everything_in(r) for r in warnings_seen)
+
+
+def test_the_traceback_is_available_at_debug(api, caplog):
+    """The details are not lost, only kept out of the default log level."""
+    caplog.set_level(logging.DEBUG, logger=LOGGER)
+    failing_poll(api, response_with_secret_in_an_invalid_field())
+    details = [r for r in emitted(caplog) if r.levelno == logging.DEBUG]
+    assert len(details) == 1
+    assert details[0].getMessage() == "prompt poll failure details: alias='a'"
+    assert details[0].exc_info is not None

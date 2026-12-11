@@ -1154,9 +1154,18 @@ class Prompt:
                 # Update in-memory properties with fresh data (thread-safe)
                 self._apply_response(response, hash_value=hash, set_branch=True)
 
-            except Exception:
+            except Exception as error:
+                # The traceback can quote the response, which may contain
+                # prompt text, so it is logged at DEBUG only.
                 logger.warning(
-                    "prompt poll failed: alias=%r", self.alias, exc_info=True
+                    "prompt poll failed: alias=%r error=%s",
+                    self.alias,
+                    type(error).__name__,
+                )
+                logger.debug(
+                    "prompt poll failure details: alias=%r",
+                    self.alias,
+                    exc_info=True,
                 )
 
     def _stop_polling(self):

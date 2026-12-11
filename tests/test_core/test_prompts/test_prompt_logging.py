@@ -91,7 +91,14 @@ def test_failed_poll_warns_and_cancel_still_propagates(logs):
         ]
         with pytest.raises(asyncio.CancelledError):
             asyncio.run(prompt.poll())
-    assert logs() == [(logging.WARNING, "prompt poll failed: alias='a'", True)]
+    assert logs() == [
+        (
+            logging.WARNING,
+            "prompt poll failed: alias='a' error=RuntimeError",
+            False,
+        ),
+        (logging.DEBUG, "prompt poll failure details: alias='a'", True),
+    ]
 
 
 def test_unusable_cached_prompt_and_api_fallback_log_debug(monkeypatch, logs):
