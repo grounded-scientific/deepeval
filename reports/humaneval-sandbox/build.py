@@ -962,7 +962,7 @@ FIX_BLOCKS = [
                 "P6. Headline metric is 'any success'",
                 [
                     S(
-                        "Headline becomes the mean pass@k; the old figure stays available under its own name. Separate change.",
+                        "Headline becomes the mean pass@k; the old figure stays available under its own name. Separate change, approved to ship.",
                         "READ",
                         "R22",
                     )
@@ -1885,8 +1885,8 @@ def rollout_body():
         li(
             [
                 "<strong>Default sandbox option: DECIDED 2026-12-17.</strong> The separate-process option is the default (no extra install; removes hangs, in-process takeover and inherited secrets). The container option stays available and documented as recommended for untrusted models. The separate-process option is not a complete security boundary.",
-                "<strong>Ship the score-semantics commit?</strong> It changes the headline to the mean pass@k and is a separate commit so it can be reverted on its own. Either way, scores are not comparable with earlier runs.",
-                "<strong>Dataset revision.</strong> Proposed pin: openai/openai_humaneval at revision 7dce6050a7d6d172f3cc5c32aa97f52fa1a2e544, the revision all measurements used.",
+                "<strong>Score-semantics commit: DECIDED 2026-12-17, ship it.</strong> The headline becomes the mean pass@k; the old figure stays available as the any-pass rate. It remains a separate commit, so it can still be reverted on its own. Scores are not comparable with earlier runs.",
+                "<strong>Dataset revision: DECIDED 2026-12-17, keep the fixed pin.</strong> openai/openai_humaneval at revision 7dce6050a7d6d172f3cc5c32aa97f52fa1a2e544, the revision all measurements used. Updating it is a deliberate code change.",
             ]
         )
     )

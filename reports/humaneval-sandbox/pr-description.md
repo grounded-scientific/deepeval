@@ -26,7 +26,7 @@ Fixes RubberDuck finding V-04 (DANGEROUS_BUILTIN + TAINTED_FLOW, **critical**): 
 Commits, in order, so each can be reviewed or reverted on its own:
 
 1. `fix(human_eval)`: the sandbox, the explicit `check()` call, prompt headers, classified outcomes, sample-shape handling, pinned dataset (`openai/openai_humaneval@7dce6050…`), docs. `secure_exec` removed (no importers in the repo).
-2. `feat(human_eval)!`: **OWNER DECISION.** Headline becomes the mean pass@k. Revert this commit alone to keep the old headline.
+2. `feat(human_eval)!`: headline becomes the mean pass@k (**owner approved**). Kept as its own commit so it can still be reverted alone.
 3. `test(human_eval)`: offline tests (3-task fixture, no network).
 4. `docs(report)`: `reports/humaneval-sandbox/` (offline HTML report, `section-8.md`), `scripts/humaneval_compare.py`, `scripts/humaneval_phase0.py`.
 
@@ -70,6 +70,6 @@ Each commit reverts cleanly. The one thing that cannot be undone is that scores 
 - **Dataset id.** It changes to `openai/openai_humaneval` at a pinned revision; the bare id fails on `datasets` 5.x.
 - **Removed helper.** `secure_exec` is removed; it was a module-level helper with no importers in the repo. Importers outside the repo were not checked.
 
-Owner decisions: default backend **decided: `subprocess`** (docker stays opt-in, recommended for untrusted models); still open: whether to ship commit 2, and the dataset revision pin. Open: 7 of 164 dataset problems are unreachable through `HumanEvalTask` (6 duplicated entry points + `f`); this PR does not change that.
+Owner decisions (all decided 2026-12-17): default backend **`subprocess`** (docker stays opt-in, recommended for untrusted models); **ship** the score-semantics commit; **keep** the fixed dataset revision pin. Open: 7 of 164 dataset problems are unreachable through `HumanEvalTask` (6 duplicated entry points + `f`); this PR does not change that.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
