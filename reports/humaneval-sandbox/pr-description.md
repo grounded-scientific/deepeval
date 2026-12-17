@@ -30,6 +30,18 @@ Commits, in order, so each can be reviewed or reverted on its own:
 3. `test(human_eval)`: offline tests (3-task fixture, no network).
 4. `docs(report)`: `reports/humaneval-sandbox/` (offline HTML report, `section-8.md`), `scripts/humaneval_compare.py`, `scripts/humaneval_phase0.py`.
 
+**Walkthrough deck:** [`reports/humaneval-sandbox/explainer.html`](https://github.com/grounded-scientific/deepeval/blob/fix/humaneval-sandbox/reports/humaneval-sandbox/explainer.html) is a 13-slide interactive explainer for reviewers new to the change. Open the file in a browser; it works offline, with no CDN. It covers:
+
+- what HumanEval is;
+- the two problems: code ran in-process, and the tests were never called;
+- why do-nothing answers scored 100%, shown with the exact program the old grader ran;
+- the sandbox;
+- how the program is built now, with `check(entry_point)` appended;
+- mean pass@k versus "any attempt passed", with an interactive widget;
+- the measured before/after.
+
+Terms marked ⓘ show implementation details on hover. Every number is read from `data/results.js`.
+
 New optional keyword arguments: `timeout=10.0`, `max_workers=None` (min(8, CPUs), cap 32), `sandbox="subprocess"`. `tasks`, `n`, `verbose_mode` and `evaluate(model, k=...)` are unchanged.
 
 **Changelog note: HumanEval scores before and after this change are NOT comparable.** Tests are now actually run, the prompt's imports and helpers are included, samples run in a real interpreter, and (commit 2) the headline is the mean pass@k instead of the share of tasks with any pass.
