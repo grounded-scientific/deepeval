@@ -33,9 +33,9 @@ Commits, in order, so each can be reviewed or reverted on its own:
 **Walkthrough deck:** [`reports/humaneval-sandbox/explainer.html`](https://github.com/grounded-scientific/deepeval/blob/fix/humaneval-sandbox/reports/humaneval-sandbox/explainer.html) is a 13-slide interactive explainer for reviewers new to the change. Open the file in a browser; it works offline, with no CDN. It covers:
 
 - what HumanEval is;
-- the two problems: code ran in-process, and the tests were never called;
-- why do-nothing answers scored 100%, shown with the exact program the old grader ran;
+- the two problems, each followed directly by its fix: code ran in-process, and the tests were never called;
 - the sandbox;
+- why do-nothing answers scored 100%, shown with the exact program the old grader ran;
 - how the program is built now, with `check(entry_point)` appended;
 - mean pass@k versus "any attempt passed", with an interactive widget;
 - the measured before/after.

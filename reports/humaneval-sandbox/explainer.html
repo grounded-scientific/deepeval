@@ -176,7 +176,7 @@ svg [data-tip]{cursor:help}
 #tipbox .tl{display:block;font-size:14px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#2a6bd1;margin-bottom:6px}
 #tipbox code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.9em;background:#dde6f2;border-radius:5px;padding:1px 5px}
 /* why-100 slide */
-.why{display:grid;grid-template-columns:780px 1fr;gap:40px;margin-top:14px}
+.w100{display:grid;grid-template-columns:780px 1fr;gap:40px;margin-top:14px}
 .code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:19px;line-height:1.45;background:#0d1d31;border:1px solid var(--line);border-radius:18px;padding:22px 26px;white-space:pre;color:#d6e6ff}
 .code .cm{color:#7f93b0}.code .ca{color:#ffbf47}.code .ct{color:#9cc8ff}
 .code .miss{display:inline-block;margin-top:6px;padding:2px 10px;border:2px dashed var(--red);border-radius:8px;color:var(--red);text-decoration:line-through}
@@ -331,51 +331,7 @@ a number.
   </div>
 </section>
 
-<!-- 6. Problem 2 playground -->
-<section class="scene" data-title="Problem 2: the score">
-  <p class="kicker amber">Problem 2 · The score was wrong</p>
-  <h2>Try it: hand the graders an answer</h2>
-  <div class="play">
-    <div class="answers" id="answers">
-      <button class="ans" data-a="correct">Correct answer<small>does the job</small></button>
-      <button class="ans" data-a="wrong">Wrong answer<small>always returns 0</small></button>
-      <button class="ans" data-a="crash">Crashing answer<small>divides by zero</small></button>
-      <button class="ans" data-a="nothing">Does nothing<small>returns nothing at all</small></button>
-      <button class="ans" data-a="typo">Typo<small>won't even parse</small></button>
-    </div>
-    <div class="graders">
-      <div class="grader old"><h3>Old grader</h3><p class="sub"><span class="tip" tabindex="0" data-tip="Ran `answer + test_text` with `exec()`. Any answer that defines cleanly counts as a pass; a `SyntaxError` or `NameError` at definition time counts as a fail, with the reason thrown away.">tests defined, never called</span></p><div class="stamp" id="stampOld"><div><div class="mark" style="color:#4a5f7e">?</div><div class="why">Pick an answer on the left</div></div></div></div>
-      <div class="grader new"><h3>New grader</h3><p class="sub"><span class="tip" tabindex="0" data-tip="Runs `prompt imports + answer + test_text + check(entry_point)` in a separate sandboxed process and reads back one of: passed, assertion_failed, runtime_error, syntax_error, timeout.">tests actually run</span></p><div class="stamp" id="stampNew"><div><div class="mark" style="color:#4a5f7e">?</div><div class="why">Pick an answer on the left</div></div></div></div>
-    </div>
-  </div>
-</section>
-
-<!-- 7. Why do-nothing scored 100% -->
-<section class="scene" data-title="Why do-nothing scored 100%">
-  <p class="kicker amber">Problem 2 · How the old score reached 100%</p>
-  <h2>Why answers that do nothing scored 100%</h2>
-  <div class="why">
-    <div class="code"><span class="cm"># What the old grader glued together and ran:</span>
-<span class="ca">def truncate_number(*args, **kwargs):</span><span class="lab a">model's answer</span>
-<span class="ca">    return None</span>
-
-<span class="ct">def check(candidate):</span><span class="lab t">puzzle's tests</span>
-<span class="ct">    assert candidate(3.5) == 0.5</span>
-<span class="ct">    assert abs(candidate(1.33) - 0.33) &lt; 1e-6</span>
-<span class="ct">    assert abs(candidate(123.456) - 0.456) &lt; 1e-6</span>
-
-<span class="miss">check(truncate_number)</span><span class="lab m">never added</span></div>
-    <div class="steps">
-      <div class="step frag"><div class="n">1</div><div>Python reads the answer. It's a valid function: <b>no error</b>.</div></div>
-      <div class="step frag"><div class="n">2</div><div>Python reads the tests. They only <i>define</i> <span class="tip" tabindex="0" data-tip="HumanEval&#x27;s test text is a module fragment: a `METADATA` dict and `def check(candidate):` full of asserts. Defining a function doesn&#x27;t run its body."><code>check</code></span>: <b>no error</b>.</div></div>
-      <div class="step frag bad"><div class="n">3</div><div>Nothing ever calls <span class="tip" tabindex="0" data-tip="Phase 0 measurement on the pinned dataset: 164 of 164 test texts define `check`; 0 call it; and nothing in the old DeepEval code appended a call."><code>check</code></span>, so <b class="red">not one assert runs</b>.</div></div>
-      <div class="step frag bad"><div class="n">4</div><div><span class="tip" tabindex="0" data-tip="Old loop: `try: secure_exec(answer + test); c += 1 except Exception: pass`. Then the task was marked correct if pass@k &gt; 0, which is true as soon as c ≥ 1. Overall = share of tasks marked correct.">No error counts as a pass</span>, and one pass marks the whole puzzle solved. <b class="red">Every puzzle: 100%.</b></div></div>
-    </div>
-  </div>
-  <div class="strip frag">And correct answers only got <b class="amber" data-k="pos_old">87.9%</b>: <span class="tip" tabindex="0" data-tip="Measured: all 19 failures are the type-hinted puzzles (has_close_elements, separate_paren_groups, below_zero, …). Each raised `NameError: name &#x27;List&#x27; is not defined` at definition time. The new `build_program()` prepends the prompt&#x27;s own imports and helper functions.">19 of 157 puzzles start with <code>from typing import List</code>. The grader dropped that line and blocked imports, so a correct answer's <code>List[float]</code> type hint crashed, and it was counted as a fail.</span></div>
-</section>
-
-<!-- 7. Fix 1 -->
+<!-- 6. Fix 1 -->
 <section class="scene" data-title="Fix 1: a sandbox" data-auto="room">
   <p class="kicker green">Fix 1 · Security: a sandbox</p>
   <h2>Every attempt runs in its own <span class="tip" tabindex="0" data-tip="New module `deepeval/benchmarks/human_eval/sandbox.py`, entry point `run_candidate(program, timeout=…, sandbox=&quot;subprocess&quot; | &quot;docker&quot;)`. It replaces `secure_exec`; the package now contains no `exec`, `eval` or `compile` calls.">sandbox</span>,<br>a sealed, short-lived process</h2>
@@ -421,7 +377,51 @@ a number.
   </div>
 </section>
 
-<!-- 8. Fix 2a: run the tests -->
+<!-- 7. Problem 2 playground -->
+<section class="scene" data-title="Problem 2: the score">
+  <p class="kicker amber">Problem 2 · The score was wrong</p>
+  <h2>Try it: hand the graders an answer</h2>
+  <div class="play">
+    <div class="answers" id="answers">
+      <button class="ans" data-a="correct">Correct answer<small>does the job</small></button>
+      <button class="ans" data-a="wrong">Wrong answer<small>always returns 0</small></button>
+      <button class="ans" data-a="crash">Crashing answer<small>divides by zero</small></button>
+      <button class="ans" data-a="nothing">Does nothing<small>returns nothing at all</small></button>
+      <button class="ans" data-a="typo">Typo<small>won't even parse</small></button>
+    </div>
+    <div class="graders">
+      <div class="grader old"><h3>Old grader</h3><p class="sub"><span class="tip" tabindex="0" data-tip="Ran `answer + test_text` with `exec()`. Any answer that defines cleanly counts as a pass; a `SyntaxError` or `NameError` at definition time counts as a fail, with the reason thrown away.">tests defined, never called</span></p><div class="stamp" id="stampOld"><div><div class="mark" style="color:#4a5f7e">?</div><div class="why">Pick an answer on the left</div></div></div></div>
+      <div class="grader new"><h3>New grader</h3><p class="sub"><span class="tip" tabindex="0" data-tip="Runs `prompt imports + answer + test_text + check(entry_point)` in a separate sandboxed process and reads back one of: passed, assertion_failed, runtime_error, syntax_error, timeout.">tests actually run</span></p><div class="stamp" id="stampNew"><div><div class="mark" style="color:#4a5f7e">?</div><div class="why">Pick an answer on the left</div></div></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- 8. Why do-nothing scored 100% -->
+<section class="scene" data-title="Why do-nothing scored 100%">
+  <p class="kicker amber">Problem 2 · How the old score reached 100%</p>
+  <h2>Why answers that do nothing scored 100%</h2>
+  <div class="w100">
+    <div class="code"><span class="cm"># What the old grader glued together and ran:</span>
+<span class="ca">def truncate_number(*args, **kwargs):</span><span class="lab a">model's answer</span>
+<span class="ca">    return None</span>
+
+<span class="ct">def check(candidate):</span><span class="lab t">puzzle's tests</span>
+<span class="ct">    assert candidate(3.5) == 0.5</span>
+<span class="ct">    assert abs(candidate(1.33) - 0.33) &lt; 1e-6</span>
+<span class="ct">    assert abs(candidate(123.456) - 0.456) &lt; 1e-6</span>
+
+<span class="miss">check(truncate_number)</span><span class="lab m">never added</span></div>
+    <div class="steps">
+      <div class="step frag"><div class="n">1</div><div>Python reads the answer. It's a valid function: <b>no error</b>.</div></div>
+      <div class="step frag"><div class="n">2</div><div>Python reads the tests. They only <i>define</i> <span class="tip" tabindex="0" data-tip="HumanEval&#x27;s test text is a module fragment: a `METADATA` dict and `def check(candidate):` full of asserts. Defining a function doesn&#x27;t run its body."><code>check</code></span>: <b>no error</b>.</div></div>
+      <div class="step frag bad"><div class="n">3</div><div>Nothing ever calls <span class="tip" tabindex="0" data-tip="Phase 0 measurement on the pinned dataset: 164 of 164 test texts define `check`; 0 call it; and nothing in the old DeepEval code appended a call."><code>check</code></span>, so <b class="red">not one assert runs</b>.</div></div>
+      <div class="step frag bad"><div class="n">4</div><div><span class="tip" tabindex="0" data-tip="Old loop: `try: secure_exec(answer + test); c += 1 except Exception: pass`. Then the task was marked correct if pass@k &gt; 0, which is true as soon as c ≥ 1. Overall = share of tasks marked correct.">No error counts as a pass</span>, and one pass marks the whole puzzle solved. <b class="red">Every puzzle: 100%.</b></div></div>
+    </div>
+  </div>
+  <div class="strip frag">And correct answers only got <b class="amber" data-k="pos_old">87.9%</b>: <span class="tip" tabindex="0" data-tip="Measured: all 19 failures are the type-hinted puzzles (has_close_elements, separate_paren_groups, below_zero, …). Each raised `NameError: name &#x27;List&#x27; is not defined` at definition time. The new `build_program()` prepends the prompt&#x27;s own imports and helper functions.">19 of 157 puzzles start with <code>from typing import List</code>. The grader dropped that line and blocked imports, so a correct answer's <code>List[float]</code> type hint crashed, and it was counted as a fail.</span></div>
+</section>
+
+<!-- 9. Fix 2a: run the tests -->
 <section class="scene" data-title="Fix 2: run the tests">
   <p class="kicker green">Fix 2 · The score, part 1</p>
   <h2>Build the full program, then actually call the tests</h2>
@@ -446,7 +446,7 @@ a number.
   </div>
 </section>
 
-<!-- 9. Fix 2b: the headline number -->
+<!-- 10. Fix 2b: the headline number -->
 <section class="scene" data-title="Fix 2: the headline number" data-auto="pk">
   <p class="kicker green">Fix 2 · The score, part 2</p>
   <h2>Score <i>how often</i> attempts pass, not <i>whether any</i> did</h2>
@@ -473,7 +473,7 @@ a number.
   </div>
 </section>
 
-<!-- 10. Difference -->
+<!-- 11. Difference -->
 <section class="scene" data-title="The difference" data-auto="bars">
   <p class="kicker">Measured: same inputs, old vs new</p>
   <h2>The difference</h2>
@@ -497,7 +497,7 @@ a number.
   </div>
 </section>
 
-<!-- 11. Impact -->
+<!-- 12. Impact -->
 <section class="scene" data-title="Impact">
   <p class="kicker">Impact</p>
   <h2>What this changes</h2>
@@ -512,7 +512,7 @@ a number.
   </div>
 </section>
 
-<!-- 12. Status -->
+<!-- 13. Status -->
 <section class="scene" data-title="Status">
   <p class="kicker green">Where it stands</p>
   <h2>Fixed, proven, closed</h2>
