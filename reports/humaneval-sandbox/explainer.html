@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HumanEval: fixing how we run a model's code · Explainer</title>
-<meta name="claude:search" content="An 11-slide interactive presentation explaining a security and scoring fix to the HumanEval coding benchmark in DeepEval. Viewers step through animated slides with arrow keys, try a playground that compares how an old and new grader judge different answers, and see before/after bar charts of measured results. Dark, full-screen 16:9 deck.">
+<meta name="claude:search" content="A 13-slide interactive presentation explaining a security and scoring fix to the HumanEval coding benchmark in DeepEval. Viewers step through animated slides with arrow keys, try a playground that compares how an old and new grader judge different answers, and see before/after bar charts of measured results. Dark, full-screen 16:9 deck.">
 <style>
 :root{
   --bg:#0b1624; --bg2:#12233a; --panel:#172c47; --line:#2a4466;
@@ -127,8 +127,8 @@ h2{font-size:58px;line-height:1.08;margin:0 0 18px;letter-spacing:-.015em}
 .fixsvg{width:100%;height:390px;margin-top:8px}
 .state-before .after-only,.state-after .before-only{opacity:0}
 .after-only,.before-only{transition:opacity .5s}
-.guard{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin-top:4px}
-.guard .chip{justify-content:center;font-size:21px}
+.guard{display:grid;grid-template-columns:repeat(5,1fr);gap:14px;margin-top:4px}
+.guard .chip{justify-content:center;font-size:19px;padding:10px 12px;text-align:center}
 
 /* ---------- scene: fix 2 outcomes ---------- */
 .bins{display:grid;grid-template-columns:repeat(5,1fr);gap:18px;margin-top:40px}
@@ -165,13 +165,68 @@ h2{font-size:58px;line-height:1.08;margin:0 0 18px;letter-spacing:-.015em}
 .check small{display:block;color:var(--muted);font-size:19px;margin-top:4px}
 
 .static *{transition:none!important;animation:none!important}
+/* tooltips */
+.tip{border-bottom:2px dotted rgba(108,180,255,.75);cursor:help;outline-offset:4px}
+.tip::after{content:"ⓘ";font-size:.55em;vertical-align:super;margin-left:3px;color:var(--blue);font-weight:700}
+.tip.nomark::after{content:none}
+svg [data-tip]{cursor:help}
+#tipbox{position:absolute;z-index:50;max-width:560px;background:#f3f6fb;color:#0b1624;border-radius:14px;padding:16px 20px;font-size:19px;line-height:1.45;font-weight:500;
+  box-shadow:0 18px 50px rgba(0,0,0,.55);pointer-events:none;opacity:0;transform:translateY(6px);transition:opacity .15s,transform .15s}
+#tipbox.on{opacity:1;transform:none}
+#tipbox .tl{display:block;font-size:14px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#2a6bd1;margin-bottom:6px}
+#tipbox code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.9em;background:#dde6f2;border-radius:5px;padding:1px 5px}
+/* why-100 slide */
+.why{display:grid;grid-template-columns:780px 1fr;gap:40px;margin-top:14px}
+.code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:19px;line-height:1.45;background:#0d1d31;border:1px solid var(--line);border-radius:18px;padding:22px 26px;white-space:pre;color:#d6e6ff}
+.code .cm{color:#7f93b0}.code .ca{color:#ffbf47}.code .ct{color:#9cc8ff}
+.code .miss{display:inline-block;margin-top:6px;padding:2px 10px;border:2px dashed var(--red);border-radius:8px;color:var(--red);text-decoration:line-through}
+.code .lab{font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif;font-size:17px;font-weight:700;padding:2px 10px;border-radius:999px;margin-left:10px;vertical-align:2px}
+.lab.a{background:#4a3a10;color:#ffbf47}.lab.t{background:#1b3a63;color:#9cc8ff}.lab.m{background:var(--red2);color:var(--red)}
+.steps{display:flex;flex-direction:column;gap:14px}
+.step{display:flex;gap:16px;align-items:flex-start;font-size:23px;line-height:1.4}
+.step .n{flex:none;width:40px;height:40px;border-radius:50%;background:#1d3758;display:grid;place-items:center;font-weight:800;font-size:20px}
+.step.bad .n{background:var(--red);color:#2a0008}
+.strip{margin-top:16px;background:#33280e;border:1px solid #7a5d1c;border-radius:16px;padding:16px 22px;font-size:21px;line-height:1.45}
+/* assembly slide */
+.asm{display:grid;grid-template-columns:1fr 90px 1.25fr;gap:0;margin-top:26px;align-items:start}
+.asm h3{font-size:26px;margin:0 0 14px}
+.blk{border-radius:12px;padding:12px 18px;font-size:21px;font-weight:600;margin-bottom:8px;border:2px solid transparent}
+.blk.a{background:#4a3a10;color:#ffe2a3}.blk.t{background:#1b3a63;color:#cfe4ff}
+.blk.new{border-color:var(--green);background:#0f3326;color:#bff5dc}
+.blk.new b{color:var(--green)}
+.blk.run{background:transparent;border:2px dashed #4d6f99;color:var(--muted);text-align:center}
+.blk.run.ok{border-color:var(--green);color:var(--green)}
+.blk.res{text-align:center;font-size:22px}
+.asm .mid{font-size:44px;color:#4d6f99;text-align:center;padding-top:120px}
+.labels{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.labels .chip{font-size:19px;padding:8px 14px}
+/* pass@k slide */
+.pk{display:grid;grid-template-columns:1fr 1fr;gap:34px;margin-top:24px}
+.att{display:flex;gap:10px;margin:14px 0 18px}
+.att button{width:46px;height:46px;border-radius:12px;border:2px solid #33557f;background:#13263f;cursor:pointer;font-size:22px;font-weight:800;color:#5d7699}
+.att button.p{background:var(--green);border-color:var(--green);color:#002417}
+.ctl{display:flex;gap:18px;align-items:center;font-size:21px;color:var(--muted)}
+.ctl input[type=range]{flex:1;accent-color:var(--green);height:30px}
+.kbtn{display:inline-flex;background:#13263f;border:1px solid var(--line);border-radius:12px;padding:4px;gap:4px}
+.kbtn button{border:0;background:transparent;color:var(--muted);font-size:19px;font-weight:700;padding:8px 16px;border-radius:9px;cursor:pointer}
+.kbtn button.on{background:#24466f;color:var(--ink)}
+.score2{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:20px}
+.sc{border-radius:16px;padding:18px 20px}
+.sc.o{background:#20161d;border:2px solid #5e2a37}.sc.n{background:#0f241d;border:2px solid #1f6148}
+.sc .h{font-size:19px;color:var(--muted)}
+.sc .v{font-size:68px;font-weight:900;line-height:1.05;font-variant-numeric:tabular-nums}
+.cmp{width:100%;border-collapse:collapse;font-size:22px;margin-top:8px}
+.cmp th,.cmp td{padding:12px 10px;border-bottom:1px solid var(--line);text-align:left}
+.cmp th{font-size:18px;color:var(--muted);font-weight:600}
+.cmp td.num{font-weight:800;font-size:26px;font-variant-numeric:tabular-nums}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
 <body>
 <div id="viewport"><div id="stage" role="application" aria-roledescription="presentation" aria-label="HumanEval explainer">
 <div id="progress"></div>
-<div id="hint">→ / space: next · ← back · R: replay</div>
+<div id="hint">→ / space: next · ← back · R: replay · hover <span style="color:var(--blue)">ⓘ</span> terms for details</div>
+<div id="tipbox" role="tooltip"></div>
 
 <!-- 1. Title -->
 <section class="scene" data-title="Title">
@@ -180,8 +235,8 @@ h2{font-size:58px;line-height:1.08;margin:0 0 18px;letter-spacing:-.015em}
     <h1>The grader that ran<br>a stranger's code<br><span class="blue">in its own house.</span></h1>
     <p class="lead">How we found it, how we fixed it, and how we proved the fix works.</p>
     <div class="badges">
-      <span class="pill crit">RubberDuck: CRITICAL</span>
-      <span class="pill ok">Status: closed (re-scan confirmed)</span>
+      <span class="pill crit tip nomark" tabindex="0" data-tip="RubberDuck finding V-04 · rule DANGEROUS_BUILTIN · 2 occurrences in `deepeval/benchmarks/human_eval/human_eval.py`: `exec(compiled_code, …)` on model output (line 80) and `__import__(&quot;math&quot;)` inside the restricted globals (line 71).">RubberDuck: CRITICAL</span>
+      <span class="pill ok tip nomark" tabindex="0" data-tip="Re-scan of the patched branch with RubberDuck&#x27;s bugs/vulnerabilities profile: V-04 no longer reported; 0 DANGEROUS_BUILTIN and 0 TAINTED_FLOW hits under `deepeval/benchmarks/`.">Status: closed (re-scan confirmed)</span>
       <span class="pill info">Pull request #2</span>
     </div>
   </div>
@@ -193,9 +248,9 @@ h2{font-size:58px;line-height:1.08;margin:0 0 18px;letter-spacing:-.015em}
   <h2>What we're working on</h2>
   <p class="lead">DeepEval is an open-source toolkit for testing AI models. One of its built-in exams, <b class="blue">HumanEval</b>, checks whether a model can write working code.</p>
   <div class="ctx">
-    <div class="card frag"><div class="icon">🔎</div><h3>A scan raised a flag</h3><p>RubberDuck's scan marked the way HumanEval runs model-written code as <b class="red">critical</b>.</p></div>
+    <div class="card frag"><div class="icon">🔎</div><h3>A scan raised a flag</h3><p>RubberDuck's scan marked the way HumanEval runs model-written code as <b class="red">critical</b>: <span class="tip" tabindex="0" data-tip="The old grader passed model output straight to Python&#x27;s `exec()` inside the evaluator process (function `secure_exec`). There was no separate process, container or time limit.">no sandbox</span>.</p></div>
     <div class="card frag"><div class="icon">🎯</div><h3>Not the judging path</h3><p>It doesn't touch DeepEval's AI-judge metrics. But <b>anyone who runs HumanEval</b> runs model-written code on their own machine.</p></div>
-    <div class="card frag"><div class="icon">🧪</div><h3>So we measured</h3><p>Old grader vs new grader, same inputs, harmless stand-ins only: a fake secret, a temp folder, a loop under a timer.</p></div>
+    <div class="card frag"><div class="icon">🧪</div><h3>So we measured</h3><p>Old grader vs new grader, same inputs, <span class="tip" tabindex="0" data-tip="Canaries: env var `CANARY_SECRET=not-a-real-secret`, writes into throwaway temp dirs, an infinite loop under a timeout. Old-harness runs used the code at commit 895258b in a child process. No real keys, no network.">harmless stand-ins only</span>: a fake secret, a temp folder, a loop under a timer.</p></div>
   </div>
 </section>
 
@@ -203,7 +258,7 @@ h2{font-size:58px;line-height:1.08;margin:0 0 18px;letter-spacing:-.015em}
 <section class="scene" data-title="What is HumanEval" data-auto="pipeline">
   <p class="kicker">Background</p>
   <h2>What is HumanEval?</h2>
-  <p class="lead">164 small coding puzzles. The model writes the code; the grader runs it against hidden tests.</p>
+  <p class="lead"><span class="tip" tabindex="0" data-tip="OpenAI&#x27;s HumanEval (Chen et al., 2021). Each row has a `prompt` (signature + docstring), `test` code and an `entry_point`. DeepEval now pins the Hugging Face dataset `openai/openai_humaneval` to a fixed revision, so the puzzles can&#x27;t change under you.">164 small coding puzzles</span>. The model writes the code; the grader runs it against <span class="tip" tabindex="0" data-tip="Each puzzle&#x27;s `test` field defines `def check(candidate):` with a list of `assert` statements. To run them you must call `check(&lt;the function&gt;)`.">hidden tests</span>.</p>
   <div class="pipe">
     <div class="pstep" data-p="0"><h4>1 · The puzzle</h4><div class="mono">Return only the
 fraction part of
@@ -217,9 +272,9 @@ a number.
 1.33   → 0.33 ✓
 123.456→ 0.456 ✓</div></div>
     <div class="arrow">→</div>
-    <div class="pstep" data-p="3"><h4>4 · Verdict</h4><div class="verdict green">PASS</div><p style="font-size:20px;color:var(--muted);text-align:center;margin:8px 0 0">Repeat up to 200 times per puzzle</p></div>
+    <div class="pstep" data-p="3"><h4>4 · Verdict</h4><div class="verdict green">PASS</div><p style="font-size:20px;color:var(--muted);text-align:center;margin:8px 0 0"><span class="tip" tabindex="0" data-tip="`n=200` attempts per puzzle by default, sampled at temperature 0.8 via the model&#x27;s `generate_samples()`.">Repeat up to 200 times per puzzle</span></p></div>
   </div>
-  <p class="passk frag">The score, <b class="blue">pass@k</b>, is the chance that at least one of k attempts passes. To get it, <b>the grader has to run code it didn't write.</b></p>
+  <p class="passk frag">The score, <span class="tip" tabindex="0" data-tip="Unbiased estimator from the HumanEval paper: with n attempts of which c pass, pass@k = 1 − C(n−c, k) / C(n, k). The benchmark score is the mean of this over all puzzles."><b class="blue">pass@k</b></span>, is the chance that at least one of k attempts passes. To get it, <b>the grader has to run code it didn't write.</b></p>
 </section>
 
 <!-- 4. Two problems -->
@@ -227,8 +282,8 @@ a number.
   <p class="kicker">What was wrong</p>
   <h2>Two core problems</h2>
   <div class="two">
-    <div class="prob sec frag"><div class="n red">PROBLEM 1 · SECURITY</div><h3>Untrusted code ran inside the grader itself</h3><p>The model's code ran in the same program that holds your API keys, files and network access. There was no time limit and no separation from your machine.</p></div>
-    <div class="prob score frag"><div class="n amber">PROBLEM 2 · THE SCORE WAS WRONG</div><h3>The tests never actually ran</h3><p>The test file defined the checks but nothing called them. Answers that do nothing passed, and some correct answers failed.</p></div>
+    <div class="prob sec frag"><div class="n red">PROBLEM 1 · SECURITY</div><h3><span class="tip" tabindex="0" data-tip="`secure_exec(code)` called `compile()` then `exec()` on the model&#x27;s text inside the evaluator&#x27;s own Python process, sharing its memory, environment variables, open files and network.">Untrusted code ran inside the grader itself</span></h3><p>The model's code ran in the same program that holds your API keys, files and network access. There was <b>no sandbox</b>: no time limit and no separation from your machine.</p></div>
+    <div class="prob score frag"><div class="n amber">PROBLEM 2 · THE SCORE WAS WRONG</div><h3><span class="tip" tabindex="0" data-tip="The old code ran `answer + test_text`. The test text only defines `check(candidate)`; nothing appended `check(entry_point)`, so no `assert` ever executed. Phase 0 count: 164 of 164 test texts define `check`, 0 call it.">The tests never actually ran</span></h3><p>The test file defined the checks but nothing called them. Answers that do nothing passed, some correct answers failed, and the score only asked whether <i>any</i> attempt passed.</p></div>
   </div>
 </section>
 
@@ -264,10 +319,10 @@ a number.
       </g>
     </svg>
     <div class="side">
-      <p class="frag">The only protection was a <b class="amber">guest list</b> of allowed functions at the door.</p>
-      <p class="frag">But the <b>walls are open</b>: in Python, ordinary objects link back to the rest of the program. Code let in at the door can usually walk around to everything else.</p>
+      <p class="frag">The only protection was a <span class="tip" tabindex="0" data-tip="A hand-written `__builtins__` dict of about 40 names (`len`, `range`, `sorted`, `print`, a few exception types, plus the `math` module). Anything not listed raised `NameError`."><b class="amber">guest list</b></span> of allowed functions at the door.</p>
+      <p class="frag">But the <span class="tip" tabindex="0" data-tip="Restricting `__builtins__` is not a security boundary in CPython: the attempt still runs in the same interpreter, and object introspection can reach modules that were never on the list. The Python docs warn against using `exec` this way for untrusted input."><b>walls are open</b></span>: in Python, ordinary objects link back to the rest of the program. Code let in at the door can usually walk around to everything else.</p>
       <div class="card frag" style="margin-top:10px">
-        <div style="font-size:22px;color:var(--muted)">An attempt that loops forever:</div>
+        <div style="font-size:22px;color:var(--muted)"><span class="tip" tabindex="0" data-tip="`exec()` runs synchronously in the caller&#x27;s thread. The old code set no timeout or signal, so `while True: pass` blocks the whole benchmark run.">An attempt that loops forever</span>:</div>
         <div class="timer red" id="loopTimer">0.0 s</div>
         <div style="font-size:22px;color:var(--muted)" id="loopNote">no time limit…</div>
       </div>
@@ -289,16 +344,41 @@ a number.
       <button class="ans" data-a="typo">Typo<small>won't even parse</small></button>
     </div>
     <div class="graders">
-      <div class="grader old"><h3>Old grader</h3><p class="sub">tests defined, never called</p><div class="stamp" id="stampOld"><div><div class="mark" style="color:#4a5f7e">?</div><div class="why">Pick an answer on the left</div></div></div></div>
-      <div class="grader new"><h3>New grader</h3><p class="sub">tests actually run</p><div class="stamp" id="stampNew"><div><div class="mark" style="color:#4a5f7e">?</div><div class="why">Pick an answer on the left</div></div></div></div>
+      <div class="grader old"><h3>Old grader</h3><p class="sub"><span class="tip" tabindex="0" data-tip="Ran `answer + test_text` with `exec()`. Any answer that defines cleanly counts as a pass; a `SyntaxError` or `NameError` at definition time counts as a fail, with the reason thrown away.">tests defined, never called</span></p><div class="stamp" id="stampOld"><div><div class="mark" style="color:#4a5f7e">?</div><div class="why">Pick an answer on the left</div></div></div></div>
+      <div class="grader new"><h3>New grader</h3><p class="sub"><span class="tip" tabindex="0" data-tip="Runs `prompt imports + answer + test_text + check(entry_point)` in a separate sandboxed process and reads back one of: passed, assertion_failed, runtime_error, syntax_error, timeout.">tests actually run</span></p><div class="stamp" id="stampNew"><div><div class="mark" style="color:#4a5f7e">?</div><div class="why">Pick an answer on the left</div></div></div></div>
     </div>
   </div>
 </section>
 
+<!-- 7. Why do-nothing scored 100% -->
+<section class="scene" data-title="Why do-nothing scored 100%">
+  <p class="kicker amber">Problem 2 · How the old score reached 100%</p>
+  <h2>Why answers that do nothing scored 100%</h2>
+  <div class="why">
+    <div class="code"><span class="cm"># What the old grader glued together and ran:</span>
+<span class="ca">def truncate_number(*args, **kwargs):</span><span class="lab a">model's answer</span>
+<span class="ca">    return None</span>
+
+<span class="ct">def check(candidate):</span><span class="lab t">puzzle's tests</span>
+<span class="ct">    assert candidate(3.5) == 0.5</span>
+<span class="ct">    assert abs(candidate(1.33) - 0.33) &lt; 1e-6</span>
+<span class="ct">    assert abs(candidate(123.456) - 0.456) &lt; 1e-6</span>
+
+<span class="miss">check(truncate_number)</span><span class="lab m">never added</span></div>
+    <div class="steps">
+      <div class="step frag"><div class="n">1</div><div>Python reads the answer. It's a valid function: <b>no error</b>.</div></div>
+      <div class="step frag"><div class="n">2</div><div>Python reads the tests. They only <i>define</i> <span class="tip" tabindex="0" data-tip="HumanEval&#x27;s test text is a module fragment: a `METADATA` dict and `def check(candidate):` full of asserts. Defining a function doesn&#x27;t run its body."><code>check</code></span>: <b>no error</b>.</div></div>
+      <div class="step frag bad"><div class="n">3</div><div>Nothing ever calls <span class="tip" tabindex="0" data-tip="Phase 0 measurement on the pinned dataset: 164 of 164 test texts define `check`; 0 call it; and nothing in the old DeepEval code appended a call."><code>check</code></span>, so <b class="red">not one assert runs</b>.</div></div>
+      <div class="step frag bad"><div class="n">4</div><div><span class="tip" tabindex="0" data-tip="Old loop: `try: secure_exec(answer + test); c += 1 except Exception: pass`. Then the task was marked correct if pass@k &gt; 0, which is true as soon as c ≥ 1. Overall = share of tasks marked correct.">No error counts as a pass</span>, and one pass marks the whole puzzle solved. <b class="red">Every puzzle: 100%.</b></div></div>
+    </div>
+  </div>
+  <div class="strip frag">And correct answers only got <b class="amber" data-k="pos_old">87.9%</b>: <span class="tip" tabindex="0" data-tip="Measured: all 19 failures are the type-hinted puzzles (has_close_elements, separate_paren_groups, below_zero, …). Each raised `NameError: name &#x27;List&#x27; is not defined` at definition time. The new `build_program()` prepends the prompt&#x27;s own imports and helper functions.">19 of 157 puzzles start with <code>from typing import List</code>. The grader dropped that line and blocked imports, so a correct answer's <code>List[float]</code> type hint crashed, and it was counted as a fail.</span></div>
+</section>
+
 <!-- 7. Fix 1 -->
-<section class="scene" data-title="Fix 1: a sealed room" data-auto="room">
-  <p class="kicker green">Fix 1 · Security</p>
-  <h2>Every attempt gets its own sealed,<br>short-lived room</h2>
+<section class="scene" data-title="Fix 1: a sandbox" data-auto="room">
+  <p class="kicker green">Fix 1 · Security: a sandbox</p>
+  <h2>Every attempt runs in its own <span class="tip" tabindex="0" data-tip="New module `deepeval/benchmarks/human_eval/sandbox.py`, entry point `run_candidate(program, timeout=…, sandbox=&quot;subprocess&quot; | &quot;docker&quot;)`. It replaces `secure_exec`; the package now contains no `exec`, `eval` or `compile` calls.">sandbox</span>,<br>a sealed, short-lived process</h2>
   <div class="toggle" role="group" aria-label="Before or after">
     <button id="tBefore">Before</button><button id="tAfter" class="on">After</button>
   </div>
@@ -319,89 +399,127 @@ a number.
       </g>
       <!-- after: sealed room outside -->
       <g class="after-only">
-        <rect x="380" y="190" width="320" height="140" rx="18" fill="#1f3a5e" stroke="#3ddc97" stroke-width="3" stroke-dasharray="8 8"/>
+        <g data-tip="The grader writes the program to a fresh temp dir, starts `python -I -c &lt;launcher&gt;` with `subprocess.Popen`, sends a one-time token on stdin, and reads the result line back from stdout. Up to `max_workers` attempts run in parallel threads."><rect x="380" y="190" width="320" height="140" rx="18" fill="#1f3a5e" stroke="#3ddc97" stroke-width="3" stroke-dasharray="8 8"/>
         <text x="540" y="252" text-anchor="middle" font-size="24" fill="#a9b8cc">sends the attempt</text>
-        <text x="540" y="286" text-anchor="middle" font-size="24" fill="#a9b8cc">gets back a verdict</text>
+        <text x="540" y="286" text-anchor="middle" font-size="24" fill="#a9b8cc">gets back a verdict</text></g>
         <path d="M700 260 L890 260" stroke="#3ddc97" stroke-width="5" marker-end="url(#ga)"/>
         <defs><marker id="ga" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#3ddc97"/></marker></defs>
-        <rect x="900" y="110" width="470" height="300" rx="26" fill="#0f241d" stroke="#3ddc97" stroke-width="5"/>
-        <text x="930" y="160" fill="#3ddc97" font-size="28" font-weight="800">Sealed room (one per attempt)</text>
+        <g data-tip="A new Python process in isolated mode (`-I`: ignores PYTHON* env vars and the user&#x27;s site-packages), working dir = its own temp folder, `close_fds=True`, own session. The launcher imports the program as module `candidate` and reports passed / assertion_failed / runtime_error / syntax_error."><rect x="900" y="110" width="470" height="300" rx="26" fill="#0f241d" stroke="#3ddc97" stroke-width="5"/>
+        <text x="925" y="160" fill="#3ddc97" font-size="25" font-weight="800">Sandbox: 1 process per attempt</text>
         <rect x="1030" y="210" width="220" height="100" rx="16" fill="#ff6161"/>
         <text x="1140" y="268" text-anchor="middle" font-size="26" font-weight="800" fill="#2a0008">model's code</text>
-        <text x="1135" y="370" text-anchor="middle" font-size="22" fill="#a9b8cc">torn down after every attempt</text>
+        <text x="1135" y="370" text-anchor="middle" font-size="22" fill="#a9b8cc">torn down after every attempt</text></g>
       </g>
     </svg>
   </div>
   <div class="guard">
-    <span class="chip frag">⏱ Hard time limit</span>
-    <span class="chip frag">🫙 Empty pockets: no keys passed in</span>
-    <span class="chip frag">🧹 Scratch folder, deleted after</span>
-    <span class="chip frag">📏 CPU, file and process caps</span>
+    <span class="chip frag"><span class="tip" tabindex="0" data-tip="`timeout=10.0` seconds by default. The process starts in its own session (`start_new_session=True`); on timeout the whole process group gets `SIGKILL` via `os.killpg`, so child processes die too. The run moves on to the next attempt.">⏱ Hard time limit</span></span>
+    <span class="chip frag"><span class="tip" tabindex="0" data-tip="The child gets `env={}`: an empty environment, so API keys in your shell aren&#x27;t inherited. Only names you list in `env=` are passed (plus SYSTEMROOT on Windows, which Python needs to start).">🫙 No keys passed in</span></span>
+    <span class="chip frag"><span class="tip" tabindex="0" data-tip="`tempfile.mkdtemp()` per attempt, used as the working directory and removed afterwards. Relative file writes land there and vanish.">🧹 Scratch folder, deleted</span></span>
+    <span class="chip frag"><span class="tip" tabindex="0" data-tip="POSIX `setrlimit` in the child: CPU seconds, file size (16 MB), open files (64), processes (64), no core dumps, and memory (`RLIMIT_AS`, 1 GB) where the OS enforces it (Linux; macOS refuses it). Output is capped at 64 KB.">📏 CPU, file &amp; process caps</span></span>
+    <span class="chip frag"><span class="tip" tabindex="0" data-tip="The launcher prints its verdict tagged with a random one-time token received on stdin. An attempt that calls `sys.exit(0)` or `os._exit(0)` before the tests finish never prints the tagged line, so it&#x27;s not counted as passing.">🔐 Can't fake a pass</span></span>
   </div>
 </section>
 
-<!-- 8. Fix 2 -->
-<section class="scene" data-title="Fix 2: real tests" data-auto="bins">
-  <p class="kicker green">Fix 2 · The score</p>
-  <h2>Actually run the tests, and say why</h2>
-  <p class="lead">Each attempt is now run against the puzzle's tests and gets a clear verdict instead of a silent pass/fail.</p>
-  <div class="bins">
-    <div class="bin"><div class="lbl green">Passed</div><div class="attempt" data-bin="0">Correct answer</div></div>
-    <div class="bin"><div class="lbl red">Wrong answer</div><div class="attempt" data-bin="1">Always returns 0</div></div>
-    <div class="bin"><div class="lbl red">Crashed</div><div class="attempt" data-bin="2">Divides by zero</div></div>
-    <div class="bin"><div class="lbl red">Didn't parse</div><div class="attempt" data-bin="3">Typo</div></div>
-    <div class="bin"><div class="lbl amber">Timed out</div><div class="attempt" data-bin="4">Loops forever</div></div>
+<!-- 8. Fix 2a: run the tests -->
+<section class="scene" data-title="Fix 2: run the tests">
+  <p class="kicker green">Fix 2 · The score, part 1</p>
+  <h2>Build the full program, then actually call the tests</h2>
+  <div class="asm">
+    <div>
+      <h3 class="red">Before</h3>
+      <div class="blk a">Model's answer</div>
+      <div class="blk t">Test definitions <span style="font-weight:400">(never called)</span></div>
+      <div class="blk run">run inside the grader</div>
+      <div class="blk res">No error → <b class="red">pass</b></div>
+    </div>
+    <div class="mid">→</div>
+    <div>
+      <h3 class="green">After</h3>
+      <div class="blk new frag"><b>+</b> <span class="tip" tabindex="0" data-tip="New `build_program(prompt, completion, test, entry_point)`. It copies the prompt&#x27;s import lines and helper functions (everything before the entry function), so `from typing import List` and helpers such as `is_palindrome` exist when the answer runs.">Puzzle's own imports &amp; helpers</span></div>
+      <div class="blk a">Model's answer</div>
+      <div class="blk t">Test definitions</div>
+      <div class="blk new frag"><b>+</b> <span class="tip" tabindex="0" data-tip="The line that was missing: `check(&lt;entry_point&gt;)` is appended last, so every `assert` in the puzzle&#x27;s tests actually runs against the model&#x27;s function."><code>check(truncate_number)</code></span></div>
+      <div class="blk run ok frag"><span class="tip" tabindex="0" data-tip="`run_candidate(program, timeout=…)` per attempt; attempts for a puzzle run in parallel with a thread pool (`max_workers`, default min(8, CPUs)).">run in the sandbox (Fix 1)</span></div>
+      <div class="labels frag"><span class="chip"><span class="tip nomark" tabindex="0" data-tip="All asserts in `check()` held. Status `passed`."><b class="green">passed</b></span></span><span class="chip"><span class="tip nomark" tabindex="0" data-tip="An `assert` failed. Status `assertion_failed`."><b class="red">wrong answer</b></span></span><span class="chip"><span class="tip nomark" tabindex="0" data-tip="Any other exception while running, e.g. `ZeroDivisionError`, `NameError`. Status `runtime_error`."><b class="red">crashed</b></span></span><span class="chip"><span class="tip nomark" tabindex="0" data-tip="The code isn&#x27;t valid Python. Status `syntax_error`."><b class="red">didn't parse</b></span></span><span class="chip"><span class="tip nomark" tabindex="0" data-tip="Still running at the time limit; the process group was killed. Status `timeout`."><b class="amber">timed out</b></span></span></div>
+    </div>
   </div>
-  <p class="mean frag">And the headline becomes the <b>average pass@k across puzzles</b>, the standard HumanEval number. Before, it only counted whether <i>any</i> attempt passed.</p>
 </section>
 
-<!-- 9. Difference -->
+<!-- 9. Fix 2b: the headline number -->
+<section class="scene" data-title="Fix 2: the headline number" data-auto="pk">
+  <p class="kicker green">Fix 2 · The score, part 2</p>
+  <h2>Score <i>how often</i> attempts pass, not <i>whether any</i> did</h2>
+  <div class="pk">
+    <div class="card">
+      <div style="font-size:24px;font-weight:700">One puzzle, 10 attempts <span style="font-weight:400;color:var(--muted);font-size:20px">· click to set how many pass</span></div>
+      <div class="att" id="att"></div>
+      <div class="ctl"><span>Passing:</span><input type="range" id="pkC" min="0" max="10" value="3" aria-label="Passing attempts"><b id="pkCv" style="color:var(--ink);min-width:70px">3 / 10</b>
+        <span class="kbtn" role="group" aria-label="k"><button data-k="1" class="on">k = 1</button><button data-k="5">k = 5</button></span></div>
+      <div class="score2">
+        <div class="sc o"><div class="h">Old: <span class="tip" tabindex="0" data-tip="Old code: a puzzle counted 1 if pass@k &gt; 0, i.e. if at least one of the n attempts passed, whatever k was. The overall score was the share of puzzles with any pass. Still available as `benchmark.any_pass_rate`.">any attempt passed?</span></div><div class="v red" id="pkOld">100%</div></div>
+        <div class="sc n"><div class="h">New: <span class="tip" tabindex="0" data-tip="pass@k = 1 − C(n−c, k) / C(n, k): the chance that a random draw of k attempts contains at least one pass. With n = 10 and c = 3, pass@1 = 30%. `predict()` now uses the number of samples actually returned as n.">pass@k</span></div><div class="v green" id="pkNew">30%</div></div>
+      </div>
+    </div>
+    <div class="card">
+      <div style="font-size:24px;font-weight:700;margin-bottom:6px">Why it matters: two models, every puzzle</div>
+      <table class="cmp">
+        <tr><th></th><th>Old score</th><th>New score (pass@1)</th></tr>
+        <tr><td>Model A: <b>1 of 10</b> attempts pass</td><td class="num red">100%</td><td class="num green">10%</td></tr>
+        <tr><td>Model B: <b>10 of 10</b> attempts pass</td><td class="num red">100%</td><td class="num green">100%</td></tr>
+      </table>
+      <p style="font-size:21px;line-height:1.45;color:var(--muted);margin:18px 0 0">The old number couldn't tell these models apart. The new headline is <span class="tip" tabindex="0" data-tip="`overall_accuracy` = mean of per-puzzle pass@k; `task_scores` gains a pass@k column; per-puzzle outcome counts are in `benchmark.outcomes`. This is a deliberate score change, in its own commit: results are not comparable with runs before this PR.">the average pass@k over all puzzles</span>, the number the HumanEval paper and leaderboards report.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 10. Difference -->
 <section class="scene" data-title="The difference" data-auto="bars">
   <p class="kicker">Measured: same inputs, old vs new</p>
   <h2>The difference</h2>
   <div class="metrics">
-    <div class="metric"><h4>Answers that do nothing</h4><div class="goal">A correct grader scores these at 0%</div>
+    <div class="metric"><h4><span class="tip" tabindex="0" data-tip="Negative control: for each of the 157 reachable puzzles, one attempt `def &lt;name&gt;(*args, **kwargs): return None`. Old: 157/157 passed. New: 152 assertion_failed + 5 runtime_error.">Answers that do nothing</span></h4><div class="goal">A correct grader scores these at 0%</div>
       <div class="bar"><span>Old</span><div class="track"><div class="fill o" data-w="neg_old"></div></div><span class="val red" data-k="neg_old">100%</span></div>
       <div class="bar"><span>New</span><div class="track"><div class="fill n" data-w="neg_new"></div></div><span class="val green" data-k="neg_new">0%</span></div></div>
-    <div class="metric"><h4>Correct reference answers</h4><div class="goal">A correct grader scores these at 100%</div>
+    <div class="metric"><h4><span class="tip" tabindex="0" data-tip="Positive control: each puzzle&#x27;s own canonical solution, starting at its `def` line, as a compliant model would return it. Old: 138/157 (the 19 type-hinted puzzles failed). New: 157/157.">Correct reference answers</span></h4><div class="goal">A correct grader scores these at 100%</div>
       <div class="bar"><span>Old</span><div class="track"><div class="fill o" data-w="pos_old"></div></div><span class="val amber" data-k="pos_old">87.9%</span></div>
       <div class="bar"><span>New</span><div class="track"><div class="fill n" data-w="pos_new"></div></div><span class="val green" data-k="pos_new">100%</span></div></div>
-    <div class="metric"><h4>An attempt that loops forever</h4><div class="goal">Should be stopped; the run should go on (old: still running at 10 s, killed by our watchdog)</div>
+    <div class="metric"><h4><span class="tip" tabindex="0" data-tip="`while True: pass`. New grader measured with `timeout=3`: status `timeout` at 3.01 s, and the next attempt in the same run still passed. The default limit is 10 s.">An attempt that loops forever</span></h4><div class="goal">Should be stopped; the run should go on (old: still running at 10 s, killed by our watchdog)</div>
       <div class="bar"><span>Old</span><div class="track"><div class="fill o" data-w="loop_old"></div></div><span class="val red" data-k="loop_old">no limit</span></div>
       <div class="bar"><span>New</span><div class="track"><div class="fill n" data-w="loop_new"></div></div><span class="val green" data-k="loop_new">stopped at 3 s</span></div></div>
-    <div class="metric"><h4>Fake secret in your environment</h4><div class="goal">The attempt must not see it</div>
+    <div class="metric"><h4><span class="tip" tabindex="0" data-tip="Parent process sets `CANARY_SECRET=not-a-real-secret`; the attempt prints whether it can see it. New: `CANARY_VISIBLE=False` (child env is empty). Old: same process, same environment; a plain `import os` was refused by the allow-list, and we deliberately did not try to get around it.">Fake secret in your environment</span></h4><div class="goal">The attempt must not see it</div>
       <div class="bar"><span>Old</span><div class="track"><div class="fill o" data-w="sec_old"></div></div><span class="val amber">same program</span></div>
       <div class="bar"><span>New</span><div class="track"><div class="fill n" data-w="sec_new"></div></div><span class="val green">not visible</span></div></div>
   </div>
   <div class="row frag" style="margin-top:34px;gap:22px">
-    <span class="chip" style="display:block;flex:1">🧾 Models that also report their cost: <b class="red">&nbsp;scored 0&nbsp;</b> → <b class="green">&nbsp;1.0</b></span>
-    <span class="chip" style="display:block;flex:1">🧩 Mixed answers: <b class="red">&nbsp;3 of 4 counted as passing&nbsp;</b> → <b class="green">&nbsp;each one labelled</b></span>
+    <span class="chip" style="display:block;flex:1">🧾 <span class="tip" tabindex="0" data-tip="LiteLLM and gateway models return `(samples, cost)` from `generate_samples()`. The old loop iterated over that tuple and scored 0. New `_normalise_samples()` unwraps it.">Models that also report their cost</span>: <b class="red">&nbsp;scored 0&nbsp;</b> → <b class="green">&nbsp;1.0</b></span>
+    <span class="chip" style="display:block;flex:1">🧩 <span class="tip" tabindex="0" data-tip="One puzzle, attempts: correct, wrong (returns 0.0), crashing (1/0), unparsable. Old counted 3 of 4 as passing. New: 1 each of passed, assertion_failed, runtime_error, syntax_error (and timeout for a 5th, looping attempt).">Mixed answers</span>: <b class="red">&nbsp;3 of 4 counted as passing&nbsp;</b> → <b class="green">&nbsp;each one labelled</b></span>
   </div>
 </section>
 
-<!-- 10. Impact -->
+<!-- 11. Impact -->
 <section class="scene" data-title="Impact">
   <p class="kicker">Impact</p>
   <h2>What this changes</h2>
   <div class="impact">
-    <div class="card frag"><div class="icon">🛡️</div><h3>Safer machines</h3><p>Model code can't hang the run, can't reach the grader's memory, and isn't handed your API keys.</p></div>
+    <div class="card frag"><div class="icon">🛡️</div><h3>Safer machines</h3><p>Model code can't hang the run, can't reach the grader's memory, and isn't handed your <span class="tip" tabindex="0" data-tip="Child process environment is `env={}` unless you pass names explicitly with `env=`.">API keys</span>.</p></div>
     <div class="card frag"><div class="icon">📏</div><h3>Scores that mean something</h3><p>Do-nothing answers now score <b data-k="neg_new">0%</b> and correct ones <b data-k="pos_new">100%</b>. The headline is the standard pass@k.</p></div>
     <div class="card frag"><div class="icon">🔍</div><h3>Failures you can explain</h3><p>Every attempt is labelled: passed, wrong, crashed, didn't parse or timed out.</p></div>
   </div>
   <div class="trade">
-    <div class="card frag"><h4 class="amber">The honest trade-offs</h4>Scores aren't comparable with earlier runs. Each puzzle takes about <b data-k="cost_new">0.75 s</b> with 8 workers, against <b data-k="cost_old">0.014 s</b> before.</div>
-    <div class="card frag"><h4 class="amber">Not a complete wall</h4>The default room still runs as your user. We measured it writing a file outside its scratch folder. For models you don't trust, switch on the <b>container option</b>.</div>
+    <div class="card frag"><h4 class="amber">The honest trade-offs</h4>Scores aren't comparable with earlier runs. Each puzzle takes about <b data-k="cost_new">0.75 s</b> with <span class="tip" tabindex="0" data-tip="Measured: 5 puzzles × 200 attempts on a 10-core Mac. 1 worker: 4.27 s per puzzle (21 ms per attempt, mostly Python start-up). 8 workers: 0.75 s. Old in-process `exec`: 0.014 s.">8 workers</span>, against <b data-k="cost_old">0.014 s</b> before.</div>
+    <div class="card frag"><h4 class="amber">Not a complete wall</h4>The default room still runs as your user. We measured it writing a file outside its scratch folder. For models you don't trust, switch on the <span class="tip" tabindex="0" data-tip="`HumanEval(sandbox=&quot;docker&quot;)` runs each attempt with `docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit --memory --user 65534:65534`, mounting only the temp folder."><b>container option</b></span>.</div>
   </div>
 </section>
 
-<!-- 11. Status -->
+<!-- 12. Status -->
 <section class="scene" data-title="Status">
   <p class="kicker green">Where it stands</p>
   <h2>Fixed, proven, closed</h2>
   <div class="checks">
-    <div class="check frag"><div class="tick">✓</div><div>RubberDuck re-scan: finding closed<small>The same scan no longer reports it.</small></div></div>
-    <div class="check frag"><div class="tick">✓</div><div>No code-running shortcut left<small>An automated test guards against it coming back.</small></div></div>
-    <div class="check frag"><div class="tick">✓</div><div>All tests pass<small>54 passed, 1 skipped (needs Docker).</small></div></div>
+    <div class="check frag"><div class="tick">✓</div><div><span class="tip" tabindex="0" data-tip="Repository scan of the patched branch (bugs/vulnerabilities profile). V-04 gone; remaining `subprocess` hits are the intended sandbox launch, with no tainted data reaching them.">RubberDuck re-scan: finding closed</span><small>The same scan no longer reports it.</small></div></div>
+    <div class="check frag"><div class="tick">✓</div><div><span class="tip" tabindex="0" data-tip="`test_package_has_no_exec_eval_compile_or_dunder_import` scans the human_eval package source; `test_secure_exec_is_gone` checks the old function no longer exists.">No code-running shortcut left</span><small>An automated test guards against it coming back.</small></div></div>
+    <div class="check frag"><div class="tick">✓</div><div><span class="tip" tabindex="0" data-tip="26 new offline tests in `tests/test_benchmarks/test_human_eval_sandbox.py` (timeouts, env isolation, file confinement, output caps, fake exits, scoring), plus the existing suite. The Docker test is skipped when Docker isn&#x27;t running.">All tests pass</span><small>54 passed, 1 skipped (needs Docker).</small></div></div>
     <div class="check frag"><div class="tick">✓</div><div>Decisions made<small>Separate-process default · standard pass@k · pinned dataset.</small></div></div>
   </div>
   <p class="lead frag" style="margin-top:44px">Pull request #2 is open for review.</p>
@@ -484,12 +602,14 @@ function prev(){
 document.getElementById("next").addEventListener("click", next);
 document.getElementById("prev").addEventListener("click", prev);
 document.addEventListener("keydown", function(e){
-  if (e.target && e.target.closest && e.target.closest(".ans,.toggle")) { if (e.key===" "||e.key==="Enter") return; }
+  if (e.target && e.target.closest && e.target.closest(".ans,.toggle,.att,.kbtn")) { if (e.key===" "||e.key==="Enter") return; }
+  if (e.target && e.target.tagName === "INPUT") return;
   if (["ArrowRight","PageDown"," "].indexOf(e.key) >= 0){ e.preventDefault(); next(); }
   else if (["ArrowLeft","PageUp"].indexOf(e.key) >= 0){ e.preventDefault(); prev(); }
   else if (e.key==="Home") go(0); else if (e.key==="End") go(scenes.length-1);
   else if (e.key==="r"||e.key==="R") go(cur);
   else if (/^[1-9]$/.test(e.key)) go(parseInt(e.key,10)-1);
+  else if (e.key==="0") go(9);
 });
 
 /* ---- per-scene animations ---- */
@@ -500,6 +620,7 @@ function enter(s){
   if (a === "room") setRoom("after");
   if (a === "bins") bins(s);
   if (a === "bars") bars(s);
+  if (a === "pk") pkRender();
 }
 function onFrag(s, idx){
   if (s.dataset.auto === "building" && idx === 1) document.getElementById("bld").classList.add("open");
@@ -577,6 +698,48 @@ function bars(s){
   s.querySelectorAll(".fill").forEach(function(f){ f.style.width = "0"; });
   later(function(){ s.querySelectorAll(".fill").forEach(function(f){ f.style.width = (WIDTH[f.dataset.w]||0) + "%"; }); }, 250);
 }
+
+/* tooltips: one box inside the stage, positioned in stage coordinates */
+var tipbox = document.getElementById("tipbox"), tipFor = null;
+function esc(t){ return t.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+function tipHTML(t){ return '<span class="tl">How it works</span>' + esc(t).replace(/`([^`]+)`/g, "<code>$1</code>"); }
+function showTip(el){
+  if (!el || el === tipFor) return; tipFor = el;
+  tipbox.innerHTML = tipHTML(el.getAttribute("data-tip"));
+  var sr = stage.getBoundingClientRect(), r = el.getBoundingClientRect(), k = sr.width / 1600;
+  var x = (r.left - sr.left) / k, y = (r.top - sr.top) / k, w = r.width / k, h = r.height / k;
+  tipbox.style.left = "0px"; tipbox.style.top = "0px"; tipbox.classList.add("on");
+  var bw = tipbox.offsetWidth, bh = tipbox.offsetHeight;
+  var left = Math.min(Math.max(x + w/2 - bw/2, 20), 1580 - bw);
+  var top = y - bh - 12; if (top < 20) top = Math.min(y + h + 12, 880 - bh);
+  tipbox.style.left = left + "px"; tipbox.style.top = top + "px";
+}
+function hideTip(){ tipFor = null; tipbox.classList.remove("on"); }
+stage.addEventListener("mouseover", function(e){ var t = e.target.closest && e.target.closest("[data-tip]"); if (t) showTip(t); else hideTip(); });
+stage.addEventListener("mouseleave", hideTip);
+stage.addEventListener("focusin", function(e){ var t = e.target.closest && e.target.closest("[data-tip]"); if (t) showTip(t); });
+stage.addEventListener("focusout", hideTip);
+stage.addEventListener("click", function(e){ var t = e.target.closest && e.target.closest(".tip"); if (t) { e.stopPropagation(); showTip(t); } });
+document.addEventListener("keydown", function(e){ if (e.key === "Escape") hideTip(); });
+
+/* pass@k widget */
+var pk = {c:3, k:1, n:10};
+function comb(n, r){ if (r < 0 || r > n) return 0; var v = 1; for (var i = 1; i <= r; i++) v = v * (n - r + i) / i; return v; }
+function passAtK(n, c, k){ if (c <= 0) return 0; if (n - c < k) return 1; return 1 - comb(n - c, k) / comb(n, k); }
+var att = document.getElementById("att");
+for (var ai = 0; ai < 10; ai++) { (function(i){ var b = document.createElement("button"); b.setAttribute("aria-label", "Set " + (i+1) + " passing"); b.addEventListener("click", function(){ pk.c = (pk.c === i+1) ? i : i+1; pkRender(); }); att.appendChild(b); })(ai); }
+document.getElementById("pkC").addEventListener("input", function(e){ pk.c = parseInt(e.target.value, 10); pkRender(); });
+document.querySelectorAll(".kbtn button").forEach(function(b){ b.addEventListener("click", function(){ pk.k = parseInt(b.getAttribute("data-k"), 10); pkRender(); }); });
+function pkRender(){
+  Array.prototype.forEach.call(att.children, function(b, i){ var p = i < pk.c; b.className = p ? "p" : ""; b.textContent = p ? "✓" : "✗"; });
+  document.getElementById("pkC").value = pk.c;
+  document.getElementById("pkCv").textContent = pk.c + " / 10";
+  document.querySelectorAll(".kbtn button").forEach(function(b){ b.classList.toggle("on", parseInt(b.getAttribute("data-k"),10) === pk.k); });
+  document.getElementById("pkOld").textContent = pk.c > 0 ? "100%" : "0%";
+  document.getElementById("pkNew").textContent = Math.round(passAtK(pk.n, pk.c, pk.k) * 100) + "%";
+  var nh = document.querySelector(".sc.n .h .tip"); if (nh) nh.textContent = "pass@" + pk.k;
+}
+pkRender();
 
 var STATIC = /[?&]all\b/.test(location.search);
 if (STATIC) document.body.classList.add("static");
