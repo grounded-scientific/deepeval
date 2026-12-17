@@ -1,0 +1,40 @@
+{
+  "finding": {
+    "id": "V-04",
+    "title": "Dangerous Builtin",
+    "severity": "Critical",
+    "rules": ["DANGEROUS_BUILTIN", "TAINTED_FLOW"],
+    "scanned_commit": "895258baaa72f63be9d1970814499b84b157e29d",
+    "locations": [
+      {"path": "deepeval/benchmarks/human_eval/human_eval.py", "line": 71, "code": "\"math\": __import__(\"math\"),"},
+      {"path": "deepeval/benchmarks/human_eval/human_eval.py", "line": 80, "code": "exec(compiled_code, safe_globals, local_vars)"}
+    ]
+  },
+  "confirm_before": {
+    "tool": "rubberduck-semantic-intelligence load_code(repo='grounded-scientific/deepeval', commit='895258baa', file_paths=['deepeval/benchmarks/human_eval/human_eval.py']) + analyze_code",
+    "claim": "clm_388104ac09524949",
+    "receipt": "rcpt_950b98b94f2c43e6",
+    "result": "sink.command_execution 'exec' at human_eval.py:80; secure_exec reached from predict at human_eval.py:206"
+  },
+  "rescan_after": {
+    "status": "partial",
+    "tool": "rubberduck-semantic-intelligence load_code(code=...) + analyze_code (inline source, branch not pushed)",
+    "files": [
+      {
+        "path": "deepeval/benchmarks/human_eval/human_eval.py",
+        "scope": "patched module; evaluate() and print_verbose_logs() bodies omitted for size (they contain no exec/eval/compile, see the grep test)",
+        "claim": "clm_d5c7140b4e44495e",
+        "receipt": "rcpt_43b50016141a42a0",
+        "result": "no sink.command_execution and no exec/compile/__import__ reported; only imports, calls and the dataset filter lambda"
+      },
+      {
+        "path": "deepeval/benchmarks/human_eval/sandbox.py",
+        "scope": "condensed excerpt of the execution path (launcher, _child_env, _kill_tree, run_candidate), not the exact committed file",
+        "claim": "clm_3f4c5ac88f3c475f",
+        "receipt": "rcpt_e1324e770fae4af5",
+        "result": "no code-evaluation sink reported; 'program' flows only within run_candidate (written to a file)"
+      }
+    ],
+    "pending": "Authoritative RubberDuck scan of the pushed branch (exact files). Until it runs, the status is 'fixed, pending re-scan'."
+  }
+}

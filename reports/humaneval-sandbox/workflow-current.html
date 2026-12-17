@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>8.1 Current workflow · HumanEval code execution report</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<nav class="nav" aria-label="Report pages"><div class="nav-inner"><span class="brand">HumanEval report</span><a href="index.html">Overview</a><a href="workflow-current.html" aria-current="page">8.1 Current workflow</a><a href="problem.html">8.2 Why it is a bug and a vulnerability</a><a href="evidence.html">Baseline evidence</a><a href="fix.html">8.3 Proposed fix</a><a href="verification.html">8.4 How we show it is better</a><a href="rollout.html">Rollout and owner decisions</a><a href="appendix-code-map.html">Appendix: code map (engineers)</a></div></nav>
+<main id="main">
+<div class="status"><span class="sev">CRITICAL (RubberDuck scan)</span><span class="state">Status: fixed, pending re-scan</span></div>
+<h1>8.1 Current workflow</h1>
+<p class="lede">Section 8.1. How a model&#x27;s code was run and scored before the fix.</p>
+<p>This is how the HumanEval benchmark worked before the fix, step by step, from a coding task to the headline number.</p>
+<figure><div class="diagram"><svg viewBox="0 0 1400 220" role="img" aria-labelledby="t-Current ">
+<title id="t-Current ">Current HumanEval process</title>
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4a5360"/></marker></defs>
+<rect x="302" y="30" width="450" height="140" rx="10" fill="#fde8e8" stroke="#c0392b" stroke-dasharray="6 4" stroke-width="2"/>
+<text x="312" y="48" font-size="14" font-weight="700" fill="#c0392b">Untrusted text executes INSIDE the evaluator&#x27;s process (trust boundary)</text>
+<rect x="10" y="70" width="134" height="78" rx="8" fill="#ffffff" stroke="#4a5360" stroke-width="1.5"/>
+<text x="77.0" y="101" font-size="13" text-anchor="middle" fill="#1b1f24">Coding task from</text>
+<text x="77.0" y="117" font-size="13" text-anchor="middle" fill="#1b1f24">the dataset</text>
+<line x1="144" y1="109" x2="158" y2="109" stroke="#4a5360" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="160" y="70" width="134" height="78" rx="8" fill="#ffffff" stroke="#4a5360" stroke-width="1.5"/>
+<text x="227.0" y="93" font-size="13" text-anchor="middle" fill="#1b1f24">Prompt: reply</text>
+<text x="227.0" y="109" font-size="13" text-anchor="middle" fill="#1b1f24">with only the</text>
+<text x="227.0" y="125" font-size="13" text-anchor="middle" fill="#1b1f24">function</text>
+<line x1="294" y1="109" x2="308" y2="109" stroke="#4a5360" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="310" y="70" width="134" height="78" rx="8" fill="#ffffff" stroke="#c0392b" stroke-width="2.5"/>
+<text x="377.0" y="93" font-size="13" text-anchor="middle" fill="#1b1f24">Model returns</text>
+<text x="377.0" y="109" font-size="13" text-anchor="middle" fill="#1b1f24">many attempts</text>
+<text x="377.0" y="125" font-size="13" text-anchor="middle" fill="#1b1f24">(200)</text>
+<text x="377.0" y="166" font-size="12" text-anchor="middle" fill="#c0392b" font-weight="700">untrusted text</text>
+<line x1="444" y1="109" x2="458" y2="109" stroke="#4a5360" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="460" y="70" width="134" height="78" rx="8" fill="#ffffff" stroke="#c0392b" stroke-width="2.5"/>
+<text x="527.0" y="93" font-size="13" text-anchor="middle" fill="#1b1f24">Joined with the</text>
+<text x="527.0" y="109" font-size="13" text-anchor="middle" fill="#1b1f24">dataset&#x27;s test</text>
+<text x="527.0" y="125" font-size="13" text-anchor="middle" fill="#1b1f24">text</text>
+<text x="527.0" y="166" font-size="12" text-anchor="middle" fill="#c0392b" font-weight="700">untrusted text</text>
+<line x1="594" y1="109" x2="608" y2="109" stroke="#4a5360" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="610" y="70" width="134" height="78" rx="8" fill="#ffffff" stroke="#c0392b" stroke-width="2.5"/>
+<text x="677.0" y="85" font-size="13" text-anchor="middle" fill="#1b1f24">Run inside the</text>
+<text x="677.0" y="101" font-size="13" text-anchor="middle" fill="#1b1f24">evaluator&#x27;s own</text>
+<text x="677.0" y="117" font-size="13" text-anchor="middle" fill="#1b1f24">process, trimmed</text>
+<text x="677.0" y="133" font-size="13" text-anchor="middle" fill="#1b1f24">built-in list</text>
+<text x="677.0" y="166" font-size="12" text-anchor="middle" fill="#c0392b" font-weight="700">untrusted text</text>
+<line x1="744" y1="109" x2="758" y2="109" stroke="#4a5360" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="760" y="70" width="134" height="78" rx="8" fill="#ffffff" stroke="#4a5360" stroke-width="1.5"/>
+<text x="827.0" y="93" font-size="13" text-anchor="middle" fill="#1b1f24">Pass if nothing</text>
+<text x="827.0" y="109" font-size="13" text-anchor="middle" fill="#1b1f24">raised; errors</text>
+<text x="827.0" y="125" font-size="13" text-anchor="middle" fill="#1b1f24">discarded</text>
+<line x1="894" y1="109" x2="908" y2="109" stroke="#4a5360" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="910" y="70" width="134" height="78" rx="8" fill="#ffffff" stroke="#4a5360" stroke-width="1.5"/>
+<text x="977.0" y="109" font-size="13" text-anchor="middle" fill="#1b1f24">pass@k per task</text>
+<line x1="1044" y1="109" x2="1058" y2="109" stroke="#4a5360" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="1060" y="70" width="134" height="78" rx="8" fill="#ffffff" stroke="#4a5360" stroke-width="1.5"/>
+<text x="1127.0" y="101" font-size="13" text-anchor="middle" fill="#1b1f24">Task correct if</text>
+<text x="1127.0" y="117" font-size="13" text-anchor="middle" fill="#1b1f24">above zero</text>
+<line x1="1194" y1="109" x2="1208" y2="109" stroke="#4a5360" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="1210" y="70" width="134" height="78" rx="8" fill="#ffffff" stroke="#4a5360" stroke-width="1.5"/>
+<text x="1277.0" y="109" font-size="13" text-anchor="middle" fill="#1b1f24">Headline accuracy</text>
+</svg></div><figcaption>Current process. The shaded red zone is where untrusted text is executed: inside the evaluator&#x27;s own process.</figcaption></figure>
+<h2>The steps</h2>
+<ol class="steps"><li>A coding task is taken from the public HumanEval dataset: a description of a function and a set of tests for it.<a class="badge b-read" href="appendix-code-map.html#R6" title="Evidence READ R6">READ · R6</a></li><li>The task is turned into a prompt that asks the model to reply with only the function, starting at its definition.<a class="badge b-read" href="appendix-code-map.html#R7" title="Evidence READ R7">READ · R7</a></li><li>The model is asked for many attempts at the same task, 200 by default.<a class="badge b-read" href="appendix-code-map.html#R10" title="Evidence READ R10">READ · R10</a><a class="badge b-read" href="appendix-code-map.html#R4" title="Evidence READ R4">READ · R4</a></li><li>Each attempt is joined to the dataset&#x27;s test text.<a class="badge b-read" href="appendix-code-map.html#R4" title="Evidence READ R4">READ · R4</a><a class="badge b-read" href="appendix-code-map.html#R6" title="Evidence READ R6">READ · R6</a></li><li>The joined text is run inside the evaluator&#x27;s own process, with a shortened list of allowed built-in functions and no time limit.<a class="badge b-read" href="appendix-code-map.html#R1" title="Evidence READ R1">READ · R1</a><a class="badge b-read" href="appendix-code-map.html#R3" title="Evidence READ R3">READ · R3</a> RubberDuck&#x27;s scan flags this step as critical.<a class="badge b-scan" href="appendix-code-map.html#S1" title="Evidence SCAN S1">SCAN · S1</a></li><li>An attempt counts as passed if running it raised no error; every error is discarded without a reason being kept.<a class="badge b-read" href="appendix-code-map.html#R4" title="Evidence READ R4">READ · R4</a></li><li>For each task, pass@k is estimated from the number of passing attempts.<a class="badge b-read" href="appendix-code-map.html#R4" title="Evidence READ R4">READ · R4</a><a class="badge b-read" href="appendix-code-map.html#R9" title="Evidence READ R9">READ · R9</a></li><li>A task is counted correct if its pass@k is above zero.<a class="badge b-read" href="appendix-code-map.html#R5" title="Evidence READ R5">READ · R5</a></li><li>The headline accuracy is the share of tasks counted correct.<a class="badge b-read" href="appendix-code-map.html#R5" title="Evidence READ R5">READ · R5</a></li></ol>
+<h2>Where the trust boundary is</h2>
+<p>Two kinds of untrusted text enter the process: the attempts written by the model, and the test text downloaded from the dataset.<a class="badge b-read" href="appendix-code-map.html#R4" title="Evidence READ R4">READ · R4</a><a class="badge b-read" href="appendix-code-map.html#R6" title="Evidence READ R6">READ · R6</a> Both are executed in the same process that holds the evaluator&#x27;s environment variables, open files, network access and results.<a class="badge b-read" href="appendix-code-map.html#R1" title="Evidence READ R1">READ · R1</a> The only separation is the shortened list of allowed built-in functions.<a class="badge b-read" href="appendix-code-map.html#R3" title="Evidence READ R3">READ · R3</a></p>
+</main>
+<footer>Generated from the measured data (2026-12-17, measured at commit 938c204bf). Evidence labels: SCAN, READ, MEASURED, NOT VERIFIED; see the <a href="index.html#legend">legend</a>. How to regenerate: see the <a href="appendix-code-map.html">appendix</a>.</footer>
+<script src="data/results.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

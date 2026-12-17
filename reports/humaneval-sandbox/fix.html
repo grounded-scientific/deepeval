@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>8.3 Proposed fix · HumanEval code execution report</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<nav class="nav" aria-label="Report pages"><div class="nav-inner"><span class="brand">HumanEval report</span><a href="index.html">Overview</a><a href="workflow-current.html">8.1 Current workflow</a><a href="problem.html">8.2 Why it is a bug and a vulnerability</a><a href="evidence.html">Baseline evidence</a><a href="fix.html" aria-current="page">8.3 Proposed fix</a><a href="verification.html">8.4 How we show it is better</a><a href="rollout.html">Rollout and owner decisions</a><a href="appendix-code-map.html">Appendix: code map (engineers)</a></div></nav>
+<main id="main">
+<div class="status"><span class="sev">CRITICAL (RubberDuck scan)</span><span class="state">Status: fixed, pending re-scan</span></div>
+<h1>8.3 Proposed fix</h1>
+<p class="lede">Section 8.3. Each attempt runs in its own short-lived process, the tests are actually run, and every outcome is explained.</p>
+<p>The fix keeps the benchmark&#x27;s purpose and its public interface, and changes where and how each attempt is run and judged.</p>
+<figure><div class="diagram"><p class="section-no">Before</p><svg viewBox="0 0 1400 220" role="img" aria-labelledby="t-Before t">
+<title id="t-Before t">Before the fix</title>
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4a5360"/></marker></defs>
+<rect x="302" y="30" width="450" height="140" rx="10" fill="#fde8e8" stroke="#c0392b" stroke-dasharray="6 4" stroke-width="2"/>
+<text x="312" y="48" font-size="14" font-weight="700" fill="#c0392b">Before: runs inside the evaluator&#x27;s process</text>
+<rect x="10" y="70" width="134" height="78" rx="8" fill="#ffffff" stroke="#4a5360" stroke-width="1.5"/>
+<text x="77.0" y="101" font-size="13" text-anchor="middle" fill="#1b1f24">Coding task from</text>
+<text x="77.0" y="117" font-size="13" text-anchor="middle" fill="#1b1f24">the dataset</text>
+<line x1="144" y1="109" x2="158" y2="109" stroke="#4a5360" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="160" y="70" width="134" height="78" rx="8" fill="#ffffff" stroke="#4a5360" stroke-width="1.5"/>
+<text x="227.0" y="93" font-size="13" text-anchor="middle" fill="#1b1f24">Prompt: reply</text>
+<text x="227.0" y="109" font-size="13" text-anchor="middle" fill="#1b1f24">with only the</text>
+<text x="227.0" y="125" font-size="13" text-anchor="middle" fill="#1b1f24">function</text>
+<line x1="294" y1="109" x2="308" y2="109" stroke="#4a5360" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="310" y="70" width="134" height="78" rx="8" fill="#ffffff" stroke="#c0392b" stroke-width="2.5"/>
+<text x="377.0" y="93" font-size="13" text-anchor="middle" fill="#1b1f24">Model returns</text>
+<text x="377.0" y="109" font-size="13" text-anchor="middle" fill="#1b1f24">many attempts</text>
+<text x="377.0" y="125" font-size="13" text-anchor="middle" fill="#1b1f24">(200)</text>
+<text x="377.0" y="166" font-size="12" text-anchor="middle" fill="#c0392b" font-weight="700">untrusted text</text>
+<line x1="444" y1="109" x2="458" y2="109" stroke="#4a5360" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="460" y="70" width="134" height="78" rx="8" fill="#ffffff" stroke="#c0392b" stroke-width="2.5"/>
+<text x="527.0" y="93" font-size="13" text-anchor="middle" fill="#1b1f24">Joined with the</text>
+<text x="527.0" y="109" font-size="13" text-anchor="middle" fill="#1b1f24">dataset&#x27;s test</text>
+<text x="527.0" y="125" font-size="13" text-anchor="middle" fill="#1b1f24">text</text>
+<text x="527.0" y="166" font-size="12" text-anchor="middle" fill="#c0392b" font-weight="700">untrusted text</text>
+<line x1="594" y1="109" x2="608" y2="109" stroke="#4a5360" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="610" y="70" width="134" height="78" rx="8" fill="#ffffff" stroke="#c0392b" stroke-width="2.5"/>
+<text x="677.0" y="85" font-size="13" text-anchor="middle" fill="#1b1f24">Run inside the</text>
+<text x="677.0" y="101" font-size="13" text-anchor="middle" fill="#1b1f24">evaluator&#x27;s own</text>
+<text x="677.0" y="117" font-size="13" text-anchor="middle" fill="#1b1f24">process, trimmed</text>
+<text x="677.0" y="133" font-size="13" text-anchor="middle" fill="#1b1f24">built-in list</text>
+<text x="677.0" y="166" font-size="12" text-anchor="middle" fill="#c0392b" font-weight="700">untrusted text</text>
+<line x1="744" y1="109" x2="758" y2="109" stroke="#4a5360" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="760" y="70" width="134" height="78" rx="8" fill="#ffffff" stroke="#4a5360" stroke-width="1.5"/>
+<text x="827.0" y="93" font-size="13" text-anchor="middle" fill="#1b1f24">Pass if nothing</text>
+<text x="827.0" y="109" font-size="13" text-anchor="middle" fill="#1b1f24">raised; errors</text>
+<text x="827.0" y="125" font-size="13" text-anchor="middle" fill="#1b1f24">discarded</text>
+<line x1="894" y1="109" x2="908" y2="109" stroke="#4a5360" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="910" y="70" width="134" height="78" rx="8" fill="#ffffff" stroke="#4a5360" stroke-width="1.5"/>
+<text x="977.0" y="109" font-size="13" text-anchor="middle" fill="#1b1f24">pass@k per task</text>
+<line x1="1044" y1="109" x2="1058" y2="109" stroke="#4a5360" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="1060" y="70" width="134" height="78" rx="8" fill="#ffffff" stroke="#4a5360" stroke-width="1.5"/>
+<text x="1127.0" y="101" font-size="13" text-anchor="middle" fill="#1b1f24">Task correct if</text>
+<text x="1127.0" y="117" font-size="13" text-anchor="middle" fill="#1b1f24">above zero</text>
+<line x1="1194" y1="109" x2="1208" y2="109" stroke="#4a5360" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="1210" y="70" width="134" height="78" rx="8" fill="#ffffff" stroke="#4a5360" stroke-width="1.5"/>
+<text x="1277.0" y="109" font-size="13" text-anchor="middle" fill="#1b1f24">Headline accuracy</text>
+</svg></div><div class="diagram"><p class="section-no">After</p><svg viewBox="0 0 1100 220" role="img" aria-labelledby="t-After th">
+<title id="t-After th">After the fix</title>
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4a5360"/></marker></defs>
+<rect x="452" y="30" width="300" height="140" rx="10" fill="#e6f4ea" stroke="#1d6b3a" stroke-dasharray="6 4" stroke-width="2"/>
+<text x="462" y="48" font-size="14" font-weight="700" fill="#1d6b3a">After: runs in a separate, short-lived process</text>
+<rect x="10" y="70" width="134" height="78" rx="8" fill="#ffffff" stroke="#4a5360" stroke-width="1.5"/>
+<text x="77.0" y="93" font-size="13" text-anchor="middle" fill="#1b1f24">Coding task from</text>
+<text x="77.0" y="109" font-size="13" text-anchor="middle" fill="#1b1f24">the pinned</text>
+<text x="77.0" y="125" font-size="13" text-anchor="middle" fill="#1b1f24">dataset</text>
+<line x1="144" y1="109" x2="158" y2="109" stroke="#4a5360" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="160" y="70" width="134" height="78" rx="8" fill="#ffffff" stroke="#4a5360" stroke-width="1.5"/>
+<text x="227.0" y="109" font-size="13" text-anchor="middle" fill="#1b1f24">Same prompt</text>
+<line x1="294" y1="109" x2="308" y2="109" stroke="#4a5360" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="310" y="70" width="134" height="78" rx="8" fill="#ffffff" stroke="#c0392b" stroke-width="2.5"/>
+<text x="377.0" y="101" font-size="13" text-anchor="middle" fill="#1b1f24">Model returns</text>
+<text x="377.0" y="117" font-size="13" text-anchor="middle" fill="#1b1f24">attempts (200)</text>
+<text x="377.0" y="166" font-size="12" text-anchor="middle" fill="#c0392b" font-weight="700">untrusted text</text>
+<line x1="444" y1="109" x2="458" y2="109" stroke="#4a5360" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="460" y="70" width="134" height="78" rx="8" fill="#ffffff" stroke="#c0392b" stroke-width="2.5"/>
+<text x="527.0" y="85" font-size="13" text-anchor="middle" fill="#1b1f24">Program: header +</text>
+<text x="527.0" y="101" font-size="13" text-anchor="middle" fill="#1b1f24">attempt + tests +</text>
+<text x="527.0" y="117" font-size="13" text-anchor="middle" fill="#1b1f24">explicit test</text>
+<text x="527.0" y="133" font-size="13" text-anchor="middle" fill="#1b1f24">call</text>
+<text x="527.0" y="166" font-size="12" text-anchor="middle" fill="#c0392b" font-weight="700">untrusted text</text>
+<line x1="594" y1="109" x2="608" y2="109" stroke="#4a5360" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="610" y="70" width="134" height="78" rx="8" fill="#ffffff" stroke="#c0392b" stroke-width="2.5"/>
+<text x="677.0" y="85" font-size="13" text-anchor="middle" fill="#1b1f24">Own short-lived</text>
+<text x="677.0" y="101" font-size="13" text-anchor="middle" fill="#1b1f24">process: time</text>
+<text x="677.0" y="117" font-size="13" text-anchor="middle" fill="#1b1f24">limit, caps,</text>
+<text x="677.0" y="133" font-size="13" text-anchor="middle" fill="#1b1f24">empty environment</text>
+<text x="677.0" y="166" font-size="12" text-anchor="middle" fill="#c0392b" font-weight="700">untrusted text</text>
+<line x1="744" y1="109" x2="758" y2="109" stroke="#4a5360" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="760" y="70" width="134" height="78" rx="8" fill="#ffffff" stroke="#4a5360" stroke-width="1.5"/>
+<text x="827.0" y="93" font-size="13" text-anchor="middle" fill="#1b1f24">Outcome</text>
+<text x="827.0" y="109" font-size="13" text-anchor="middle" fill="#1b1f24">classified (6</text>
+<text x="827.0" y="125" font-size="13" text-anchor="middle" fill="#1b1f24">kinds)</text>
+<line x1="894" y1="109" x2="908" y2="109" stroke="#4a5360" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="910" y="70" width="134" height="78" rx="8" fill="#ffffff" stroke="#4a5360" stroke-width="1.5"/>
+<text x="977.0" y="101" font-size="13" text-anchor="middle" fill="#1b1f24">Mean pass@k</text>
+<text x="977.0" y="117" font-size="13" text-anchor="middle" fill="#1b1f24">across tasks</text>
+</svg></div><figcaption>Left: before. Right: after. Red marks untrusted text running inside the evaluator&#x27;s process; green marks it running in a separate, short-lived process.</figcaption></figure>
+<h2>The steps after the fix</h2>
+<ol class="steps"><li>The same coding task and the same prompt.<a class="badge b-read" href="appendix-code-map.html#R7" title="Evidence READ R7">READ · R7</a></li><li>The model returns its attempts, 200 by default; the score uses the number of attempts actually returned.<a class="badge b-read" href="appendix-code-map.html#R22" title="Evidence READ R22">READ · R22</a><a class="badge b-read" href="appendix-code-map.html#R25" title="Evidence READ R25">READ · R25</a></li><li>Each attempt is assembled into a small program: the task&#x27;s own header (the imports and helper functions the task relies on), the attempt, the dataset&#x27;s tests, and an explicit instruction to run those tests.<a class="badge b-read" href="appendix-code-map.html#R21" title="Evidence READ R21">READ · R21</a></li><li>Each program runs in its own short-lived child process, with a time limit, resource caps, an empty environment and a temporary working folder that is deleted afterwards.<a class="badge b-read" href="appendix-code-map.html#R20" title="Evidence READ R20">READ · R20</a></li><li>Optionally, the child process runs inside a locked-down container instead.<a class="badge b-read" href="appendix-code-map.html#R24" title="Evidence READ R24">READ · R24</a></li><li>Each attempt&#x27;s outcome is classified: passed, assertion failed, timeout, runtime error, syntax error or harness error.<a class="badge b-read" href="appendix-code-map.html#R20" title="Evidence READ R20">READ · R20</a></li><li>pass@k is computed per task; the headline is the mean pass@k across tasks (a separate change that the owner can revert on its own).<a class="badge b-read" href="appendix-code-map.html#R22" title="Evidence READ R22">READ · R22</a></li></ol>
+<h2>Traceability: each problem, its fix, and the check that proves it</h2>
+<div class="table-wrap"><table><thead><tr><th scope="col">Problem</th><th scope="col">How the fix addresses it</th><th scope="col">Check that proves it</th></tr></thead><tbody><tr><th scope="row">P1. Untrusted code runs in the evaluator&#x27;s process</th><td>Each attempt runs in a separate process; a container is available for stronger isolation. The library no longer runs model text itself.<a class="badge b-read" href="appendix-code-map.html#R20" title="Evidence READ R20">READ · R20</a><a class="badge b-read" href="appendix-code-map.html#R24" title="Evidence READ R24">READ · R24</a></td><td>A canary secret in the evaluator&#x27;s environment is not visible to the attempt.<a class="badge b-measured" href="appendix-code-map.html#M2" title="Evidence MEASURED M2">MEASURED · M2</a> An automated check finds no code-running call left in the benchmark package; partial re-scan finds no code-evaluation sink.<a class="badge b-scan" href="appendix-code-map.html#S4" title="Evidence SCAN S4">SCAN · S4</a></td></tr><tr><th scope="row">P2. No time or memory limit</th><td>Hard time limit, the whole process group is killed, and resource caps are set before the attempt runs.<a class="badge b-read" href="appendix-code-map.html#R20" title="Evidence READ R20">READ · R20</a></td><td>A looping attempt is stopped at the time limit (3 seconds in the test) and the run continues.<a class="badge b-measured" href="appendix-code-map.html#M1" title="Evidence MEASURED M1">MEASURED · M1</a> Limits accepted on this machine: CPU time, file size, open files, process count; memory is not capped on macOS.<a class="badge b-measured" href="appendix-code-map.html#M12" title="Evidence MEASURED M12">MEASURED · M12</a></td></tr><tr><th scope="row">P3. Secrets and environment exposed</th><td>Empty environment and a temporary working folder that is deleted afterwards.<a class="badge b-read" href="appendix-code-map.html#R20" title="Evidence READ R20">READ · R20</a></td><td>Canary not visible; a file written with a relative name lands in the temporary folder, which is deleted.<a class="badge b-measured" href="appendix-code-map.html#M2" title="Evidence MEASURED M2">MEASURED · M2</a><a class="badge b-measured" href="appendix-code-map.html#M3" title="Evidence MEASURED M3">MEASURED · M3</a></td></tr><tr><th scope="row">P4. Tests may never run</th><td>The program ends with an explicit instruction to run the tests against the attempt.<a class="badge b-read" href="appendix-code-map.html#R21" title="Evidence READ R21">READ · R21</a></td><td>Negative control: answers that do nothing now score 0.0% (was 100.0%).<a class="badge b-measured" href="appendix-code-map.html#M4" title="Evidence MEASURED M4">MEASURED · M4</a></td></tr><tr><th scope="row">P5. Errors swallowed</th><td>Every attempt gets one of six outcome classes, kept per task.<a class="badge b-read" href="appendix-code-map.html#R20" title="Evidence READ R20">READ · R20</a></td><td>One correct, one wrong, one crashing, one syntax error and one looping attempt are each classified differently.<a class="badge b-measured" href="appendix-code-map.html#M6" title="Evidence MEASURED M6">MEASURED · M6</a></td></tr><tr><th scope="row">P6. Headline metric is &#x27;any success&#x27;</th><td>Headline becomes the mean pass@k; the old figure stays available under its own name. Separate change.<a class="badge b-read" href="appendix-code-map.html#R22" title="Evidence READ R22">READ · R22</a></td><td>Offline tests check the mean against the old figure on a known case, and the full suite passes.<a class="badge b-measured" href="appendix-code-map.html#M14" title="Evidence MEASURED M14">MEASURED · M14</a></td></tr><tr><th scope="row">P7. False failures from the trimmed built-ins and scoping</th><td>A real interpreter and a fresh module for each attempt, with the task&#x27;s own header added.<a class="badge b-read" href="appendix-code-map.html#R20" title="Evidence READ R20">READ · R20</a><a class="badge b-read" href="appendix-code-map.html#R21" title="Evidence READ R21">READ · R21</a></td><td>Positive control: reference solutions now score 100.0% (was 87.9%); recursion, helpers, imports and classes work.<a class="badge b-measured" href="appendix-code-map.html#M5" title="Evidence MEASURED M5">MEASURED · M5</a><a class="badge b-measured" href="appendix-code-map.html#M8" title="Evidence MEASURED M8">MEASURED · M8</a></td></tr><tr><th scope="row">P8. Dataset text pasted into executed code</th><td>Dataset pinned to a fixed revision, and its text now runs inside the sandbox too.<a class="badge b-read" href="appendix-code-map.html#R23" title="Evidence READ R23">READ · R23</a><a class="badge b-read" href="appendix-code-map.html#R20" title="Evidence READ R20">READ · R20</a></td><td>The pinned revision loads and its reference solutions all pass.<a class="badge b-measured" href="appendix-code-map.html#M5" title="Evidence MEASURED M5">MEASURED · M5</a></td></tr></tbody></table></div>
+<h2>Residual risk</h2>
+<div class="grid2"><aside class="box ok"><h3>What the default (separate process) option protects against</h3><ul><li>Hangs: attempts are stopped at the time limit.<a class="badge b-measured" href="appendix-code-map.html#M1" title="Evidence MEASURED M1">MEASURED · M1</a></li><li>Takeover of the evaluator&#x27;s own process, memory and objects.<a class="badge b-read" href="appendix-code-map.html#R20" title="Evidence READ R20">READ · R20</a></li><li>Secrets in inherited environment variables.<a class="badge b-measured" href="appendix-code-map.html#M2" title="Evidence MEASURED M2">MEASURED · M2</a></li><li>Runaway output, file size, process count and CPU time on Linux and macOS.<a class="badge b-measured" href="appendix-code-map.html#M12" title="Evidence MEASURED M12">MEASURED · M12</a></li></ul></aside>
+<aside class="box crit"><h3>What it does NOT protect against</h3><ul><li>It is not a complete security boundary: the attempt runs as the same operating-system user, so it can read any file that user can read and use the network.<a class="badge b-read" href="appendix-code-map.html#R20" title="Evidence READ R20">READ · R20</a><a class="badge b-read" href="appendix-code-map.html#R26" title="Evidence READ R26">READ · R26</a></li><li>It can write anywhere that user can write: a write to a folder outside the temporary folder succeeded.<a class="badge b-measured" href="appendix-code-map.html#M3" title="Evidence MEASURED M3">MEASURED · M3</a></li><li>Memory is not capped on macOS.<a class="badge b-measured" href="appendix-code-map.html#M12" title="Evidence MEASURED M12">MEASURED · M12</a> On Linux the memory cap is expected to apply but was not measured here.<a class="badge b-nv" href="appendix-code-map.html#NV3" title="Evidence NOT VERIFIED NV3">NOT VERIFIED · NV3</a></li><li>On Windows only the time limit, empty environment and temporary folder apply.<a class="badge b-read" href="appendix-code-map.html#R20" title="Evidence READ R20">READ · R20</a> Not run on Windows.<a class="badge b-nv" href="appendix-code-map.html#NV4" title="Evidence NOT VERIFIED NV4">NOT VERIFIED · NV4</a></li><li>A model that deliberately tries to fake a passing result may be able to; the sandbox protects the machine, not necessarily the score.<a class="badge b-nv" href="appendix-code-map.html#NV9" title="Evidence NOT VERIFIED NV9">NOT VERIFIED · NV9</a></li></ul></aside></div>
+<aside class="box "><h3>What the container option adds</h3><p>No network, a read-only file system, all extra privileges dropped, a non-root user, process and memory limits, and the temporary folder as the only writable place. It is the recommended option for models you do not trust, and on Windows.<a class="badge b-read" href="appendix-code-map.html#R24" title="Evidence READ R24">READ · R24</a><a class="badge b-read" href="appendix-code-map.html#R26" title="Evidence READ R26">READ · R26</a></p>
+<p>It was not run here because Docker is not installed on the measuring machine.<a class="badge b-nv" href="appendix-code-map.html#NV2" title="Evidence NOT VERIFIED NV2">NOT VERIFIED · NV2</a></p></aside>
+</main>
+<footer>Generated from the measured data (2026-12-17, measured at commit 938c204bf). Evidence labels: SCAN, READ, MEASURED, NOT VERIFIED; see the <a href="index.html#legend">legend</a>. How to regenerate: see the <a href="appendix-code-map.html">appendix</a>.</footer>
+<script src="data/results.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>
