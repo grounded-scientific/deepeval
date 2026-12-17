@@ -126,6 +126,10 @@ class HumanEval(DeepEvalBaseBenchmark):
         self.predictions: Optional[pd.DataFrame] = None
         self.task_scores: Optional[pd.DataFrame] = None
         self.overall_score: Optional[float] = None
+        # Share of tasks with a non-zero pass@k. This was reported as
+        # overall_accuracy before the headline became the mean pass@k; it is
+        # kept here for comparison and is NOT comparable with overall_score.
+        self.any_pass_rate: Optional[float] = None
         self.verbose_mode: bool = verbose_mode
         if sandbox not in SANDBOX_BACKENDS:
             raise ValueError(
@@ -156,6 +160,7 @@ class HumanEval(DeepEvalBaseBenchmark):
             overall_total_predictions = 0
             predictions_row = []
             scores_row = []
+            pass_at_k_scores = []
 
             for task in self.tasks:
                 golden: Golden = self.load_benchmark_dataset(task)
@@ -166,6 +171,7 @@ class HumanEval(DeepEvalBaseBenchmark):
                 prediction, score = self.predict(
                     model, task, golden, k
                 ).values()
+                pass_at_k_scores.append(float(score))
                 if score:
                     task_correct = 1
                     overall_correct_predictions += 1
@@ -186,13 +192,19 @@ class HumanEval(DeepEvalBaseBenchmark):
                 print(
                     f"HumanEval Task Accuracy (task={task.value}): {task_correct}"
                 )
-                scores_row.append((task.value, task_correct))
+                scores_row.append((task.value, task_correct, float(score)))
 
-            # Calculate overall accuracy
-            overall_accuracy = (
+            # Headline: mean pass@k across tasks (the standard HumanEval
+            # metric). The old headline, the share of tasks with any
+            # success, stays available as any_pass_rate.
+            self.any_pass_rate = (
                 overall_correct_predictions / overall_total_predictions
             )
-            print(f"Overall HumanEval Accuracy: {overall_accuracy}")
+            overall_accuracy = sum(pass_at_k_scores) / len(pass_at_k_scores)
+            print(f"Overall HumanEval pass@{k}: {overall_accuracy}")
+            print(
+                f"Share of tasks with any passing sample: {self.any_pass_rate}"
+            )
 
             # Create a DataFrame from task_results_data
             # Columns: 'Task', 'Input', 'Prediction', 'Score'
@@ -208,7 +220,7 @@ class HumanEval(DeepEvalBaseBenchmark):
                 ],
             )
             self.task_scores = pd.DataFrame(
-                scores_row, columns=["Task", "Score"]
+                scores_row, columns=["Task", "Score", f"pass@{k}"]
             )
             self.overall_score = overall_accuracy
 
