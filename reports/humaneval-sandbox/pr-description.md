@@ -70,6 +70,6 @@ Each commit reverts cleanly. The one thing that cannot be undone is that scores 
 - **Dataset id.** It changes to `openai/openai_humaneval` at a pinned revision; the bare id fails on `datasets` 5.x.
 - **Removed helper.** `secure_exec` is removed; it was a module-level helper with no importers in the repo. Importers outside the repo were not checked.
 
-Owner decisions: the default backend (subprocess vs docker), whether to ship commit 2, and the dataset revision pin. Open: 7 of 164 dataset problems are unreachable through `HumanEvalTask` (6 duplicated entry points + `f`); this PR does not change that.
+Owner decisions: default backend **decided: `subprocess`** (docker stays opt-in, recommended for untrusted models); still open: whether to ship commit 2, and the dataset revision pin. Open: 7 of 164 dataset problems are unreachable through `HumanEvalTask` (6 duplicated entry points + `f`); this PR does not change that.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

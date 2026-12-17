@@ -1884,7 +1884,7 @@ def rollout_body():
     b.append(
         li(
             [
-                "<strong>Default sandbox option.</strong> Proposed: the separate-process option by default (no extra install, removes hangs, in-process takeover and inherited secrets), with the container option documented as recommended for untrusted models. Alternative: make the container the default and fail clearly when Docker is missing. The separate-process option is not a complete security boundary.",
+                "<strong>Default sandbox option: DECIDED 2026-12-17.</strong> The separate-process option is the default (no extra install; removes hangs, in-process takeover and inherited secrets). The container option stays available and documented as recommended for untrusted models. The separate-process option is not a complete security boundary.",
                 "<strong>Ship the score-semantics commit?</strong> It changes the headline to the mean pass@k and is a separate commit so it can be reverted on its own. Either way, scores are not comparable with earlier runs.",
                 "<strong>Dataset revision.</strong> Proposed pin: openai/openai_humaneval at revision 7dce6050a7d6d172f3cc5c32aa97f52fa1a2e544, the revision all measurements used.",
             ]
