@@ -94,7 +94,7 @@ The fix keeps the benchmark's purpose and its public interface, and changes wher
 
 | Problem | How the fix addresses it | Check that proves it |
 |---|---|---|
-| P1. Untrusted code runs in the evaluator's process | Each attempt runs in a separate process; a container is available for stronger isolation. The library no longer runs model text itself. **[READ R20, R24]** | A canary secret in the evaluator's environment is not visible to the attempt. **[MEASURED M2]** An automated check finds no code-running call left in the benchmark package; partial re-scan finds no code-evaluation sink. **[SCAN S4]** |
+| P1. Untrusted code runs in the evaluator's process | Each attempt runs in a separate process; a container is available for stronger isolation. The library no longer runs model text itself. **[READ R20, R24]** | A canary secret in the evaluator's environment is not visible to the attempt. **[MEASURED M2]** An automated check finds no code-running call left in the benchmark package; RubberDuck finds no code-evaluation sink in the committed files. **[SCAN S4]** |
 | P2. No time or memory limit | Hard time limit, the whole process group is killed, and resource caps are set before the attempt runs. **[READ R20]** | A looping attempt is stopped at the time limit (3 seconds in the test) and the run continues. **[MEASURED M1]** Limits accepted on this machine: CPU time, file size, open files, process count; memory is not capped on macOS. **[MEASURED M12]** |
 | P3. Secrets and environment exposed | Empty environment and a temporary working folder that is deleted afterwards. **[READ R20]** | Canary not visible; a file written with a relative name lands in the temporary folder, which is deleted. **[MEASURED M2, M3]** |
 | P4. Tests may never run | The program ends with an explicit instruction to run the tests against the attempt. **[READ R21]** | Negative control: answers that do nothing now score 0.0% (was 100.0%). **[MEASURED M4]** |
@@ -149,7 +149,7 @@ Each row was run against the old harness and the new harness with harmless canar
 | Sample handling | Four correct attempts returned with a cost figure | Score 0 **[MEASURED M9]** | Score 1.0 **[MEASURED M9]** | Scored on the attempts | Met |
 | Reference comparison | A well-known model, same k | Not run **[NOT VERIFIED NV5]** | Not run: needs a paid API key; no published figure was checked **[NOT VERIFIED NV5]** | Within the published pass@k range | Not measured |
 | Cost | 200 attempts per task, 5 tasks | 0.014 s per task, in-process (most of these attempts failed at once on a missing name, so this understates the old cost of correct attempts) **[MEASURED M10]** | 4.26 s per task with 1 worker (about 21 ms per attempt); 0.75 s with 8 workers **[MEASURED M10]** | Overhead measured and stated | Slower: stated |
-| Re-scan | RubberDuck scan of the changed code | Finding present at both places **[SCAN S1, S3]** | Partial re-scan: no code-evaluation sink; authoritative re-scan pending **[SCAN S4]** | Finding gone from the old places | Pending re-scan |
+| Re-scan | RubberDuck scan of the changed code | Finding present at both places **[SCAN S1, S3]** | Exact files analysed: no code-evaluation sink; repository scan pending **[SCAN S4]** | Finding gone from the old places | Pending re-scan |
 
 ### Charts
 
@@ -157,4 +157,4 @@ Each row was run against the old harness and the new harness with harmless canar
 
 ### Re-scan
 
-Before the fix, RubberDuck confirmed the finding at both reported places. **[SCAN S1, S3]** After the fix, a partial re-scan of the changed code found no code-evaluation sink. **[SCAN S4]** The authoritative re-scan of the exact committed files has not run yet, so the status is: fixed, pending re-scan. **[NOT VERIFIED NV8]**
+Before the fix, RubberDuck confirmed the finding at both reported places. **[SCAN S1, S3]** After the fix, RubberDuck analysed the exact committed files and found no code-evaluation sink. **[SCAN S4]** The repository scan that raised the finding has been started on the fixed code but has not finished, so the status is: fixed, pending re-scan. **[NOT VERIFIED NV8]**

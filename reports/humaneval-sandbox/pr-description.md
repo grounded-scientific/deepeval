@@ -54,7 +54,7 @@ before: pytest tests/test_benchmarks tests/test_core/test_imports.py   -> 29 pas
 after:  pytest tests/test_benchmarks tests/test_core/test_imports.py   -> 54 passed, 1 skipped (docker not installed)
 ```
 
-RubberDuck before the fix: `sink.command_execution 'exec'` at human_eval.py:80 (claim clm_388104ac09524949). A partial inline re-scan of the patched code reports no code-evaluation sink (claims clm_d5c7140b4e44495e, clm_3f4c5ac88f3c475f). **The full re-scan of this branch is still pending.**
+RubberDuck before the fix: `sink.command_execution 'exec'` at human_eval.py:80 (claim clm_388104ac09524949). After the fix, RubberDuck's analysis of the exact committed files at 4097f330 reports no code-evaluation sink in `human_eval.py` or `sandbox.py` (claims clm_281f7b08354a4893, clm_2dcc7d060a014561). **The repository scan that raised V-04 has been started on this branch and has not finished; status: fixed, pending re-scan.**
 
 ## Merge Danger
 

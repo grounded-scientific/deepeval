@@ -2027,25 +2027,29 @@ window.RESULTS = {
    "title": "Dangerous Builtin"
   },
   "rescan_after": {
+   "earlier_partial": [
+    "clm_d5c7140b4e44495e",
+    "clm_3f4c5ac88f3c475f"
+   ],
    "files": [
     {
-     "claim": "clm_d5c7140b4e44495e",
+     "claim": "clm_281f7b08354a4893",
      "path": "deepeval/benchmarks/human_eval/human_eval.py",
-     "receipt": "rcpt_43b50016141a42a0",
-     "result": "no sink.command_execution and no exec/compile/__import__ reported; only imports, calls and the dataset filter lambda",
-     "scope": "patched module; evaluate() and print_verbose_logs() bodies omitted for size (they contain no exec/eval/compile, see the grep test)"
+     "receipt": "rcpt_b3cacc34666a4233",
+     "result": "no sink.command_execution and no exec/compile/__import__ reported (before the fix: sink.command_execution 'exec' at line 80)",
+     "scope": "exact committed file at 4097f330"
     },
     {
-     "claim": "clm_3f4c5ac88f3c475f",
+     "claim": "clm_2dcc7d060a014561",
      "path": "deepeval/benchmarks/human_eval/sandbox.py",
-     "receipt": "rcpt_e1324e770fae4af5",
-     "result": "no code-evaluation sink reported; 'program' flows only within run_candidate (written to a file)",
-     "scope": "condensed excerpt of the execution path (launcher, _child_env, _kill_tree, run_candidate), not the exact committed file"
+     "receipt": "rcpt_0da2fdcc3fd14be8",
+     "result": "no code-evaluation sink reported; 'program' flows only within run_candidate (lines 340-379), where it is written to a file",
+     "scope": "exact committed file at 4097f330"
     }
    ],
-   "pending": "Authoritative RubberDuck scan of the pushed branch (exact files). Until it runs, the status is 'fixed, pending re-scan'.",
-   "status": "partial",
-   "tool": "rubberduck-semantic-intelligence load_code(code=...) + analyze_code (inline source, branch not pushed)"
+   "pending": "RubberDuck repository scan (detailed_repo_analysis, bugs_vulnerabilities profile) of commit 4097f330 was started and was still computing; once it reports no DANGEROUS_BUILTIN at the old locations, the finding is closed. Until then: fixed, pending re-scan.",
+   "status": "exact files analysed; repository scanner pending",
+   "tool": "rubberduck-semantic-intelligence load_code(repo='grounded-scientific/deepeval', commit='4097f33020e9e32d17f1b51b67082cc75a88a951', file_paths=[human_eval.py, sandbox.py]) + analyze_code"
   }
  },
  "view": {
@@ -2316,7 +2320,7 @@ window.RESULTS = {
     "input": "RubberDuck scan of the changed code",
     "met": "partial",
     "met_text": "Pending re-scan",
-    "new": "Partial re-scan: no code-evaluation sink; authoritative re-scan pending",
+    "new": "Exact files analysed: no code-evaluation sink; repository scan pending",
     "new_label": "SCAN",
     "new_refs": [
      "S4"

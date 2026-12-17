@@ -171,7 +171,7 @@ SCANS = {
     "S1": "RubberDuck finding V-04, Dangerous Builtin, severity Critical, rules DANGEROUS_BUILTIN and TAINTED_FLOW, two occurrences: human_eval.py:71 and human_eval.py:80, scanned at commit 895258ba.",
     "S2": "RubberDuck's call graph: the only call site of secure_exec in the analysed source is human_eval.py:206 inside predict, whose only caller is evaluate. It is not on the LLM-as-judge paths (GEval, DAG, Jev).",
     "S3": f"Confirmation before the fix: {RESCAN['confirm_before']['result']} (claim {RESCAN['confirm_before']['claim']}, receipt {RESCAN['confirm_before']['receipt']}).",
-    "S4": "Re-scan after the fix, partial: "
+    "S4": "Re-scan after the fix (" + RESCAN["rescan_after"]["status"] + "): "
     + "; ".join(
         f"{f['path']} [{f['scope']}]: {f['result']} (claim {f['claim']}, receipt {f['receipt']})"
         for f in RESCAN["rescan_after"]["files"]
@@ -409,7 +409,7 @@ NOT_VERIFIED = {
     ),
     "NV8": (
         "RubberDuck no longer reports the finding on the exact committed files.",
-        "Re-run the RubberDuck scan on the pushed branch.",
+        "Wait for the RubberDuck repository scan of commit 4097f330 (already started) to finish and confirm V-04 is gone.",
     ),
     "NV9": (
         "A model that deliberately tries to fake a pass from inside its own process cannot do so.",
@@ -878,7 +878,7 @@ FIX_BLOCKS = [
                         "M2",
                     ),
                     S(
-                        "An automated check finds no code-running call left in the benchmark package; partial re-scan finds no code-evaluation sink.",
+                        "An automated check finds no code-running call left in the benchmark package; RubberDuck finds no code-evaluation sink in the committed files.",
                         "SCAN",
                         "S4",
                     ),
@@ -1164,12 +1164,12 @@ VERIFY_BLOCKS = [
             "S3",
         ),
         S(
-            "After the fix, a partial re-scan of the changed code found no code-evaluation sink.",
+            "After the fix, RubberDuck analysed the exact committed files and found no code-evaluation sink.",
             "SCAN",
             "S4",
         ),
         S(
-            "The authoritative re-scan of the exact committed files has not run yet, so the status is: fixed, pending re-scan.",
+            "The repository scan that raised the finding has been started on the fixed code but has not finished, so the status is: fixed, pending re-scan.",
             "NOT VERIFIED",
             "NV8",
         ),
@@ -1379,7 +1379,7 @@ VERIFICATION = [
         "old": "Finding present at both places",
         "old_label": "SCAN",
         "old_refs": ["S1", "S3"],
-        "new": "Partial re-scan: no code-evaluation sink; authoritative re-scan pending",
+        "new": "Exact files analysed: no code-evaluation sink; repository scan pending",
         "new_label": "SCAN",
         "new_refs": ["S4"],
         "target": "Finding gone from the old places",
