@@ -2026,6 +2026,34 @@ window.RESULTS = {
    "severity": "Critical",
    "title": "Dangerous Builtin"
   },
+  "repository_scan": {
+   "instance": "grounded-scientific__deepeval_4097f330_prof06941a688dde",
+   "new_findings_in_changed_package_files": [
+    {
+     "assessment": "Intended: this is the isolation mechanism. argv is fixed (interpreter, -I, -c, fixed launcher, numeric limits); the model's text is only written to a file. RubberDuck's taint analysis: no taint source reaches this sink.",
+     "finding": "UNSAFE_FUNCTION (HIGH) sandbox.py:442 subprocess.Popen"
+    },
+    {
+     "assessment": "Intended: fixed argv with a generated container name.",
+     "finding": "UNSAFE_FUNCTION (MEDIUM) sandbox.py:468 subprocess.run (docker kill)"
+    },
+    {
+     "assessment": "Intended: killing a process group that has already exited raises ProcessLookupError; nothing to roll back.",
+     "finding": "SILENT_EXCEPTION (MEDIUM) sandbox.py:332, :486"
+    },
+    {
+     "assessment": "False positive: docstrings.",
+     "finding": "PLACEHOLDER_LITERAL (LOW) human_eval.py:55, sandbox.py:352"
+    },
+    {
+     "assessment": "Pre-existing: the old code imported datasets the same way; it is an optional dependency, not declared in pyproject.",
+     "finding": "UNRESOLVED_IMPORT (HIGH) human_eval.py: datasets"
+    }
+   ],
+   "new_findings_in_dev_only_files": "scripts/humaneval_compare.py runs the OLD secure_exec on purpose to measure the baseline (child process, throw-away temp dir, canaries only) and launches workers with a fixed argv; report assets get XSS/REGEX_DOS hints on escaped innerHTML and simple regexes over the report's own text. Not shipped in the package.",
+   "result": "V-04 not reported: 0 DANGEROUS_BUILTIN and 0 TAINTED_FLOW findings in deepeval/benchmarks/ (the 13 DANGEROUS_BUILTIN hits repo-wide are all in tests/ and typescript/test/ integration apps).",
+   "tool": "rubberduck-codebase-intelligence detailed_repo_analysis(repo='grounded-scientific/deepeval', branch='fix/humaneval-sandbox', commit='4097f33020e9e32d17f1b51b67082cc75a88a951', profiles=['bugs_vulnerabilities'])"
+  },
   "rescan_after": {
    "earlier_partial": [
     "clm_d5c7140b4e44495e",
@@ -2047,8 +2075,8 @@ window.RESULTS = {
      "scope": "exact committed file at 4097f330"
     }
    ],
-   "pending": "RubberDuck repository scan (detailed_repo_analysis, bugs_vulnerabilities profile) of commit 4097f330 was started and was still computing; once it reports no DANGEROUS_BUILTIN at the old locations, the finding is closed. Until then: fixed, pending re-scan.",
-   "status": "exact files analysed; repository scanner pending",
+   "pending": "",
+   "status": "confirmed: finding closed",
    "tool": "rubberduck-semantic-intelligence load_code(repo='grounded-scientific/deepeval', commit='4097f33020e9e32d17f1b51b67082cc75a88a951', file_paths=[human_eval.py, sandbox.py]) + analyze_code"
   }
  },
@@ -2318,12 +2346,13 @@ window.RESULTS = {
    {
     "control": "Re-scan",
     "input": "RubberDuck scan of the changed code",
-    "met": "partial",
-    "met_text": "Pending re-scan",
-    "new": "Exact files analysed: no code-evaluation sink; repository scan pending",
+    "met": "ok",
+    "met_text": "Met: closed",
+    "new": "Finding no longer reported; no code-evaluation sink in the changed code",
     "new_label": "SCAN",
     "new_refs": [
-     "S4"
+     "S4",
+     "S5"
     ],
     "old": "Finding present at both places",
     "old_label": "SCAN",

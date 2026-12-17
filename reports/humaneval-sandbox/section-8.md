@@ -1,6 +1,6 @@
 # Section 8: HumanEval code execution
 
-Severity: CRITICAL (RubberDuck scan). Status: fixed, pending re-scan.
+Severity: CRITICAL (RubberDuck scan). Status: closed (re-scan confirmed).
 
 Evidence labels: **[SCAN]** reported by RubberDuck's scan; **[READ]** seen directly in the code; **[MEASURED]** produced by a command we ran; **[NOT VERIFIED]** a hypothesis, with the one check that would settle it. The IDs (R, S, M, NV) refer to the engineer's appendix of the HTML report, which holds the exact locations, commands and outputs.
 
@@ -149,7 +149,7 @@ Each row was run against the old harness and the new harness with harmless canar
 | Sample handling | Four correct attempts returned with a cost figure | Score 0 **[MEASURED M9]** | Score 1.0 **[MEASURED M9]** | Scored on the attempts | Met |
 | Reference comparison | A well-known model, same k | Not run **[NOT VERIFIED NV5]** | Not run: needs a paid API key; no published figure was checked **[NOT VERIFIED NV5]** | Within the published pass@k range | Not measured |
 | Cost | 200 attempts per task, 5 tasks | 0.014 s per task, in-process (most of these attempts failed at once on a missing name, so this understates the old cost of correct attempts) **[MEASURED M10]** | 4.26 s per task with 1 worker (about 21 ms per attempt); 0.75 s with 8 workers **[MEASURED M10]** | Overhead measured and stated | Slower: stated |
-| Re-scan | RubberDuck scan of the changed code | Finding present at both places **[SCAN S1, S3]** | Exact files analysed: no code-evaluation sink; repository scan pending **[SCAN S4]** | Finding gone from the old places | Pending re-scan |
+| Re-scan | RubberDuck scan of the changed code | Finding present at both places **[SCAN S1, S3]** | Finding no longer reported; no code-evaluation sink in the changed code **[SCAN S4, S5]** | Finding gone from the old places | Met: closed |
 
 ### Charts
 
@@ -157,4 +157,4 @@ Each row was run against the old harness and the new harness with harmless canar
 
 ### Re-scan
 
-Before the fix, RubberDuck confirmed the finding at both reported places. **[SCAN S1, S3]** After the fix, RubberDuck analysed the exact committed files and found no code-evaluation sink. **[SCAN S4]** The repository scan that raised the finding has been started on the fixed code but has not finished, so the status is: fixed, pending re-scan. **[NOT VERIFIED NV8]**
+Before the fix, RubberDuck confirmed the finding at both reported places. **[SCAN S1, S3]** After the fix, RubberDuck analysed the exact committed files and found no code-evaluation sink. **[SCAN S4]** The same repository scan that raised the finding was re-run on the fixed code and no longer reports it, so the finding is closed. **[SCAN S5]**

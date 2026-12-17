@@ -28,7 +28,7 @@
     "result": "sink.command_execution 'exec' at human_eval.py:80; secure_exec reached from predict at human_eval.py:206"
   },
   "rescan_after": {
-    "status": "exact files analysed; repository scanner pending",
+    "status": "confirmed: finding closed",
     "tool": "rubberduck-semantic-intelligence load_code(repo='grounded-scientific/deepeval', commit='4097f33020e9e32d17f1b51b67082cc75a88a951', file_paths=[human_eval.py, sandbox.py]) + analyze_code",
     "files": [
       {
@@ -50,6 +50,34 @@
       "clm_d5c7140b4e44495e",
       "clm_3f4c5ac88f3c475f"
     ],
-    "pending": "RubberDuck repository scan (detailed_repo_analysis, bugs_vulnerabilities profile) of commit 4097f330 was started and was still computing; once it reports no DANGEROUS_BUILTIN at the old locations, the finding is closed. Until then: fixed, pending re-scan."
+    "pending": ""
+  },
+  "repository_scan": {
+    "tool": "rubberduck-codebase-intelligence detailed_repo_analysis(repo='grounded-scientific/deepeval', branch='fix/humaneval-sandbox', commit='4097f33020e9e32d17f1b51b67082cc75a88a951', profiles=['bugs_vulnerabilities'])",
+    "instance": "grounded-scientific__deepeval_4097f330_prof06941a688dde",
+    "result": "V-04 not reported: 0 DANGEROUS_BUILTIN and 0 TAINTED_FLOW findings in deepeval/benchmarks/ (the 13 DANGEROUS_BUILTIN hits repo-wide are all in tests/ and typescript/test/ integration apps).",
+    "new_findings_in_changed_package_files": [
+      {
+        "finding": "UNSAFE_FUNCTION (HIGH) sandbox.py:442 subprocess.Popen",
+        "assessment": "Intended: this is the isolation mechanism. argv is fixed (interpreter, -I, -c, fixed launcher, numeric limits); the model's text is only written to a file. RubberDuck's taint analysis: no taint source reaches this sink."
+      },
+      {
+        "finding": "UNSAFE_FUNCTION (MEDIUM) sandbox.py:468 subprocess.run (docker kill)",
+        "assessment": "Intended: fixed argv with a generated container name."
+      },
+      {
+        "finding": "SILENT_EXCEPTION (MEDIUM) sandbox.py:332, :486",
+        "assessment": "Intended: killing a process group that has already exited raises ProcessLookupError; nothing to roll back."
+      },
+      {
+        "finding": "PLACEHOLDER_LITERAL (LOW) human_eval.py:55, sandbox.py:352",
+        "assessment": "False positive: docstrings."
+      },
+      {
+        "finding": "UNRESOLVED_IMPORT (HIGH) human_eval.py: datasets",
+        "assessment": "Pre-existing: the old code imported datasets the same way; it is an optional dependency, not declared in pyproject."
+      }
+    ],
+    "new_findings_in_dev_only_files": "scripts/humaneval_compare.py runs the OLD secure_exec on purpose to measure the baseline (child process, throw-away temp dir, canaries only) and launches workers with a fixed argv; report assets get XSS/REGEX_DOS hints on escaped innerHTML and simple regexes over the report's own text. Not shipped in the package."
   }
 }

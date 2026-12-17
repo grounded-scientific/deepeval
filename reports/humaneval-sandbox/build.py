@@ -31,7 +31,7 @@ RESCAN = json.loads((DATA / "rescan.json").read_text())
 CAPTURES = json.loads((DATA / "captures.json").read_text())
 OLD, NEW, META = RESULTS["old"], RESULTS["new"], RESULTS["meta"]
 
-STATUS_TEXT = "fixed, pending re-scan"
+STATUS_TEXT = "closed (re-scan confirmed)"
 LABEL_CLASS = {
     "SCAN": "b-scan",
     "READ": "b-read",
@@ -171,6 +171,7 @@ SCANS = {
     "S1": "RubberDuck finding V-04, Dangerous Builtin, severity Critical, rules DANGEROUS_BUILTIN and TAINTED_FLOW, two occurrences: human_eval.py:71 and human_eval.py:80, scanned at commit 895258ba.",
     "S2": "RubberDuck's call graph: the only call site of secure_exec in the analysed source is human_eval.py:206 inside predict, whose only caller is evaluate. It is not on the LLM-as-judge paths (GEval, DAG, Jev).",
     "S3": f"Confirmation before the fix: {RESCAN['confirm_before']['result']} (claim {RESCAN['confirm_before']['claim']}, receipt {RESCAN['confirm_before']['receipt']}).",
+    "S5": "Repository scan after the fix: " + RESCAN["repository_scan"]["result"] + " Instance " + RESCAN["repository_scan"]["instance"] + ". New hits in the changed package files, with assessment: " + "; ".join(f["finding"] + " -> " + f["assessment"] for f in RESCAN["repository_scan"]["new_findings_in_changed_package_files"]) + ". Dev-only files: " + RESCAN["repository_scan"]["new_findings_in_dev_only_files"],
     "S4": "Re-scan after the fix (" + RESCAN["rescan_after"]["status"] + "): "
     + "; ".join(
         f"{f['path']} [{f['scope']}]: {f['result']} (claim {f['claim']}, receipt {f['receipt']})"
@@ -406,10 +407,6 @@ NOT_VERIFIED = {
     "NV7": (
         "No code outside this repository imports the removed internal helper.",
         'gh search code "secure_exec" "deepeval"',
-    ),
-    "NV8": (
-        "RubberDuck no longer reports the finding on the exact committed files.",
-        "Wait for the RubberDuck repository scan of commit 4097f330 (already started) to finish and confirm V-04 is gone.",
     ),
     "NV9": (
         "A model that deliberately tries to fake a pass from inside its own process cannot do so.",
@@ -1169,9 +1166,9 @@ VERIFY_BLOCKS = [
             "S4",
         ),
         S(
-            "The repository scan that raised the finding has been started on the fixed code but has not finished, so the status is: fixed, pending re-scan.",
-            "NOT VERIFIED",
-            "NV8",
+            "The same repository scan that raised the finding was re-run on the fixed code and no longer reports it, so the finding is closed.",
+            "SCAN",
+            "S5",
         ),
     ),
 ]
@@ -1379,11 +1376,11 @@ VERIFICATION = [
         "old": "Finding present at both places",
         "old_label": "SCAN",
         "old_refs": ["S1", "S3"],
-        "new": "Exact files analysed: no code-evaluation sink; repository scan pending",
+        "new": "Finding no longer reported; no code-evaluation sink in the changed code",
         "new_label": "SCAN",
-        "new_refs": ["S4"],
+        "new_refs": ["S4", "S5"],
         "target": "Finding gone from the old places",
-        **met("partial", "Pending re-scan"),
+        **met("ok", "Met: closed"),
     },
 ]
 
@@ -1791,9 +1788,9 @@ INDEX_BLOCKS = [
             "R26",
         ),
         S(
-            "The finding is closed only after RubberDuck re-scans the committed code.",
-            "NOT VERIFIED",
-            "NV8",
+            "RubberDuck's re-scan of the fixed code no longer reports the finding, so it is closed.",
+            "SCAN",
+            "S5",
         ),
     ),
     BOX(

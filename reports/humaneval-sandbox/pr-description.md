@@ -1,6 +1,6 @@
 ## Summary
 
-Fixes RubberDuck finding V-04 (DANGEROUS_BUILTIN + TAINTED_FLOW, **critical**): HumanEval ran model-written code with `exec` inside the evaluator's own process. Status: **fixed, pending re-scan** (the authoritative RubberDuck re-scan needs this branch pushed).
+Fixes RubberDuck finding V-04 (DANGEROUS_BUILTIN + TAINTED_FLOW, **critical**): HumanEval ran model-written code with `exec` inside the evaluator's own process. Status: **closed: RubberDuck re-scan confirmed** (details under Evidence).
 
 ```diff
  HumanEval.evaluate
@@ -54,7 +54,18 @@ before: pytest tests/test_benchmarks tests/test_core/test_imports.py   -> 29 pas
 after:  pytest tests/test_benchmarks tests/test_core/test_imports.py   -> 54 passed, 1 skipped (docker not installed)
 ```
 
-RubberDuck before the fix: `sink.command_execution 'exec'` at human_eval.py:80 (claim clm_388104ac09524949). After the fix, RubberDuck's analysis of the exact committed files at 4097f330 reports no code-evaluation sink in `human_eval.py` or `sandbox.py` (claims clm_281f7b08354a4893, clm_2dcc7d060a014561). **The repository scan that raised V-04 has been started on this branch and has not finished; status: fixed, pending re-scan.**
+RubberDuck re-scan: the same repository scan (`bugs_vulnerabilities` profile) at 4097f330 **no longer reports V-04**. There are 0 DANGEROUS_BUILTIN and 0 TAINTED_FLOW findings in `deepeval/benchmarks/`; the 13 remaining DANGEROUS_BUILTIN hits repo-wide are all in test integration apps. Exact-file analysis of `human_eval.py` and `sandbox.py`: no code-evaluation sink (claims clm_281f7b08354a4893, clm_2dcc7d060a014561). Before the fix: `sink.command_execution 'exec'` at human_eval.py:80 (claim clm_388104ac09524949).
+
+New scan hits in this PR, triaged:
+
+| Hit | Where | Verdict |
+|---|---|---|
+| UNSAFE_FUNCTION `Popen` / `subprocess.run` | `sandbox.py` | Intended. This is the isolation; the command line is fixed, model text only goes to a file, and RubberDuck's taint analysis finds no source reaching it |
+| SILENT_EXCEPTION ×2 | `sandbox.py` kill paths | Intended. The process may already have exited |
+| PLACEHOLDER_LITERAL | docstrings | False positive |
+| UNRESOLVED_IMPORT `datasets` | `human_eval.py` | Pre-existing (optional dependency, not declared) |
+| code_execution into old `secure_exec` | `scripts/humaneval_compare.py` | Deliberate: dev-only baseline measurement, run in a child process in a temp dir with canaries |
+| XSS / REGEX_DOS hints | report assets | False positives: escaped HTML and simple regexes over the report's own text |
 
 ## Merge Danger
 
