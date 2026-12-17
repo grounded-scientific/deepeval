@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HumanEval: fixing how we run a model's code · Explainer</title>
+<meta name="claude:search" content="A 13-slide interactive presentation explaining a security and scoring fix to the HumanEval coding benchmark in DeepEval. Viewers step through animated slides with arrow keys, try a playground that compares how an old and new grader judge different answers, and see before/after bar charts of measured results. Dark, full-screen 16:9 deck.">
+<style>
+:root{
+  --bg:#0b1624; --bg2:#12233a; --panel:#172c47; --line:#2a4466;
+  --ink:#f3f6fb; --muted:#a9b8cc; --red:#ff6161; --red2:#3a1620;
+  --green:#3ddc97; --green2:#0f3326; --amber:#ffbf47; --blue:#6cb4ff; --violet:#b69cff;
+  --ease:cubic-bezier(.2,.8,.2,1);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#050b13;color:var(--ink);
+  font-family:-apple-system,"SF Pro Display","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;overflow:hidden}
+button{font:inherit;color:inherit}
+/* 16:9 stage scaled to the window */
+#viewport{position:fixed;inset:0;overflow:hidden}
+#stage{width:1600px;height:900px;position:absolute;left:50%;top:50%;transform-origin:center center;transform:translate(-50%,-50%);
+  background:radial-gradient(1200px 700px at 80% -10%,#1b3557 0%,transparent 60%),
+             radial-gradient(900px 600px at -10% 110%,#16304f 0%,transparent 55%),var(--bg);
+  border-radius:18px;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.5)}
+.scene{position:absolute;inset:0;padding:72px 96px 110px;opacity:0;pointer-events:none;
+  transform:translateX(40px);transition:opacity .55s var(--ease),transform .55s var(--ease)}
+.scene.active{opacity:1;pointer-events:auto;transform:none}
+.scene.past{transform:translateX(-40px)}
+.kicker{font-size:22px;letter-spacing:.14em;text-transform:uppercase;color:var(--blue);font-weight:700;margin:0 0 14px}
+h1{font-size:76px;line-height:1.04;margin:0 0 22px;letter-spacing:-.02em}
+h2{font-size:58px;line-height:1.08;margin:0 0 18px;letter-spacing:-.015em}
+.lead{font-size:30px;line-height:1.4;color:var(--muted);max-width:1180px;margin:0}
+.big{font-size:34px;line-height:1.35}
+.red{color:var(--red)} .green{color:var(--green)} .amber{color:var(--amber)} .blue{color:var(--blue)}
+/* fragments: revealed step by step */
+.frag{opacity:0;transform:translateY(18px);transition:opacity .45s var(--ease),transform .45s var(--ease)}
+.frag.on{opacity:1;transform:none}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:26px 30px}
+.row{display:flex;gap:28px;align-items:stretch}
+.col{flex:1}
+.pill{display:inline-block;padding:6px 16px;border-radius:999px;font-weight:800;font-size:20px;letter-spacing:.04em}
+.pill.crit{background:var(--red);color:#2a0008}
+.pill.ok{background:var(--green);color:#002417}
+.pill.info{background:#22406a;color:#cfe4ff}
+.chip{display:inline-flex;align-items:center;gap:10px;padding:10px 18px;border-radius:12px;background:#1d3758;border:1px solid var(--line);font-size:24px;font-weight:600}
+/* bottom navigation */
+#nav{position:absolute;left:0;right:0;bottom:0;height:78px;display:flex;align-items:center;gap:20px;padding:0 40px;
+  background:linear-gradient(to top,rgba(5,11,19,.85),rgba(5,11,19,0))}
+#dots{display:flex;gap:10px;flex:1;justify-content:center}
+.dot{width:14px;height:14px;border-radius:50%;background:#2a4466;border:0;cursor:pointer;padding:0;transition:all .3s}
+.dot.on{background:var(--blue);width:38px;border-radius:8px}
+.navbtn{background:#1b3354;border:1px solid var(--line);border-radius:12px;padding:10px 20px;font-size:20px;cursor:pointer}
+.navbtn:hover{background:#244470}
+#count{font-size:18px;color:var(--muted);min-width:70px;text-align:right;font-variant-numeric:tabular-nums}
+#progress{position:absolute;left:0;top:0;height:5px;background:var(--blue);transition:width .5s var(--ease)}
+#hint{position:absolute;right:40px;top:22px;font-size:15px;color:#6f86a6}
+:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+
+/* ---------- scene: title ---------- */
+.title-wrap{display:flex;flex-direction:column;justify-content:center;height:100%}
+.title-wrap h1{font-size:96px}
+.badges{display:flex;gap:14px;margin-top:34px;flex-wrap:wrap}
+
+/* ---------- scene: context ---------- */
+.ctx{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;margin-top:40px}
+.ctx .card h3{font-size:30px;margin:12px 0 10px}
+.ctx .card p{font-size:23px;line-height:1.45;color:var(--muted);margin:0}
+.icon{font-size:54px;line-height:1}
+
+/* ---------- scene: what is HumanEval (pipeline) ---------- */
+.pipe{display:grid;grid-template-columns:1fr 60px 1fr 60px 1fr 60px 1fr;align-items:center;margin-top:44px}
+.pstep{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:22px;min-height:300px;opacity:.25;transition:all .5s var(--ease)}
+.pstep.lit{opacity:1;border-color:var(--blue);box-shadow:0 0 0 3px rgba(108,180,255,.18)}
+.pstep h4{margin:0 0 12px;font-size:25px}
+.pstep .mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:18px;line-height:1.5;color:#d6e6ff;background:#0d1d31;border-radius:10px;padding:12px;white-space:pre}
+.arrow{font-size:40px;color:#4d6f99;text-align:center}
+.verdict{font-size:64px;text-align:center;margin-top:16px}
+.typed{border-right:3px solid var(--blue);animation:blink 1s step-end infinite}
+@keyframes blink{50%{border-color:transparent}}
+.passk{margin-top:30px;font-size:25px;color:var(--muted)}
+
+/* ---------- scene: problems overview ---------- */
+.two{display:grid;grid-template-columns:1fr 1fr;gap:36px;margin-top:44px}
+.prob{border-radius:22px;padding:36px;border:2px solid}
+.prob.sec{background:var(--red2);border-color:#7a2633}
+.prob.score{background:#33280e;border-color:#7a5d1c}
+.prob .n{font-size:22px;font-weight:800;letter-spacing:.12em;opacity:.8}
+.prob h3{font-size:44px;margin:10px 0 14px}
+.prob p{font-size:26px;line-height:1.45;margin:0;color:#e6d9dc}
+
+/* ---------- scene: building analogy ---------- */
+.bld{display:grid;grid-template-columns:760px 1fr;gap:44px;margin-top:6px;align-items:start}
+.bld svg{width:760px;height:473px}
+.walls{transition:stroke-dasharray .6s,opacity .6s}
+.open .walls{stroke-dasharray:18 22}
+.reach{opacity:0;transition:opacity .5s}
+.open .reach{opacity:1}
+.timer{font-variant-numeric:tabular-nums;font-size:64px;font-weight:800}
+.side p{font-size:25px;line-height:1.4;color:var(--muted);margin:0 0 16px}
+.note{font-size:17px;line-height:1.4;color:#7f93b0;margin-top:14px}
+
+/* ---------- scene: grader playground ---------- */
+.play{display:grid;grid-template-columns:420px 1fr;gap:40px;margin-top:30px}
+.answers{display:flex;flex-direction:column;gap:14px}
+.ans{display:flex;justify-content:space-between;align-items:center;text-align:left;background:var(--panel);border:2px solid var(--line);border-radius:16px;padding:18px 22px;cursor:pointer;font-size:24px;font-weight:600;transition:all .2s}
+.ans:hover{border-color:var(--blue)}
+.ans.sel{border-color:var(--amber);background:#2a3a55}
+.ans small{display:block;font-size:17px;color:var(--muted);font-weight:400;margin-top:4px}
+.graders{display:grid;grid-template-columns:1fr 1fr;gap:28px}
+.grader{border-radius:22px;padding:28px;min-height:470px;display:flex;flex-direction:column}
+.grader.old{background:#20161d;border:2px solid #5e2a37}
+.grader.new{background:#0f241d;border:2px solid #1f6148}
+.grader h3{margin:0;font-size:30px}
+.grader .sub{font-size:19px;color:var(--muted);margin:6px 0 0}
+.stamp{flex:1;display:grid;place-items:center;text-align:center}
+.stamp .mark{font-size:120px;font-weight:900;line-height:1;transition:transform .35s var(--ease)}
+.stamp .word{font-size:36px;font-weight:800;margin-top:8px}
+.stamp .why{font-size:21px;color:var(--muted);margin-top:12px;max-width:420px;line-height:1.4}
+.pop{animation:pop .45s var(--ease)}
+@keyframes pop{0%{transform:scale(.5);opacity:0}100%{transform:scale(1);opacity:1}}
+.wrongpass{color:var(--red)}
+
+/* ---------- scene: fix 1 room ---------- */
+.toggle{display:inline-flex;background:#13263f;border:1px solid var(--line);border-radius:14px;padding:6px;gap:6px}
+.toggle button{border:0;background:transparent;padding:12px 24px;border-radius:10px;font-size:22px;font-weight:700;cursor:pointer;color:var(--muted)}
+.toggle button.on{background:#24466f;color:var(--ink)}
+.fixsvg{width:100%;height:390px;margin-top:8px}
+.state-before .after-only,.state-after .before-only{opacity:0}
+.after-only,.before-only{transition:opacity .5s}
+.guard{display:grid;grid-template-columns:repeat(5,1fr);gap:14px;margin-top:4px}
+.guard .chip{justify-content:center;font-size:19px;padding:10px 12px;text-align:center}
+
+/* ---------- scene: fix 2 outcomes ---------- */
+.bins{display:grid;grid-template-columns:repeat(5,1fr);gap:18px;margin-top:40px}
+.bin{border-radius:18px;border:2px dashed var(--line);min-height:190px;padding:18px;display:flex;flex-direction:column;align-items:center}
+.bin .lbl{font-size:22px;font-weight:800;text-align:center;margin-bottom:14px}
+.attempt{width:100%;border-radius:12px;padding:14px;font-size:19px;font-weight:600;background:#1f3a5e;border:1px solid #33557f;text-align:center;opacity:0;transform:translateY(-40px);transition:all .6s var(--ease)}
+.attempt.in{opacity:1;transform:none}
+.mean{margin-top:34px;font-size:27px;color:var(--muted)}
+.mean b{color:var(--ink)}
+
+/* ---------- scene: difference (bars) ---------- */
+.metrics{display:grid;grid-template-columns:1fr 1fr;gap:30px 48px;margin-top:34px}
+.metric h4{font-size:26px;margin:0 0 6px}
+.metric .goal{font-size:18px;color:var(--muted);margin-bottom:14px}
+.bar{display:grid;grid-template-columns:70px 1fr 200px;align-items:center;gap:14px;margin:8px 0;font-size:20px}
+.track{height:34px;background:#13263f;border-radius:10px;overflow:hidden}
+.fill{height:100%;width:0;border-radius:10px;transition:width 1.2s var(--ease)}
+.fill.o{background:linear-gradient(90deg,#ff8a5c,#ff6161)}
+.fill.n{background:linear-gradient(90deg,#2fbf85,#3ddc97)}
+.val{font-weight:800;font-size:24px;font-variant-numeric:tabular-nums}
+
+/* ---------- scene: impact ---------- */
+.impact{display:grid;grid-template-columns:repeat(3,1fr);gap:26px;margin-top:36px}
+.impact .card h3{font-size:30px;margin:10px 0}
+.impact .card p{font-size:22px;line-height:1.45;color:var(--muted);margin:0}
+.trade{margin-top:28px;display:grid;grid-template-columns:1fr 1fr;gap:26px}
+.trade .card{font-size:22px;line-height:1.45}
+.trade h4{margin:0 0 8px;font-size:24px}
+
+/* ---------- scene: status ---------- */
+.checks{display:grid;grid-template-columns:1fr 1fr;gap:20px 36px;margin-top:40px}
+.check{display:flex;gap:18px;align-items:flex-start;font-size:26px;line-height:1.35}
+.check .tick{flex:none;width:46px;height:46px;border-radius:50%;background:var(--green);color:#002417;display:grid;place-items:center;font-weight:900;font-size:26px}
+.check small{display:block;color:var(--muted);font-size:19px;margin-top:4px}
+
+.static *{transition:none!important;animation:none!important}
+/* tooltips */
+.tip{border-bottom:2px dotted rgba(108,180,255,.75);cursor:help;outline-offset:4px}
+.tip::after{content:"ⓘ";font-size:.55em;vertical-align:super;margin-left:3px;color:var(--blue);font-weight:700}
+.tip.nomark::after{content:none}
+svg [data-tip]{cursor:help}
+#tipbox{position:absolute;z-index:50;max-width:560px;background:#f3f6fb;color:#0b1624;border-radius:14px;padding:16px 20px;font-size:19px;line-height:1.45;font-weight:500;
+  box-shadow:0 18px 50px rgba(0,0,0,.55);pointer-events:none;opacity:0;transform:translateY(6px);transition:opacity .15s,transform .15s}
+#tipbox.on{opacity:1;transform:none}
+#tipbox .tl{display:block;font-size:14px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#2a6bd1;margin-bottom:6px}
+#tipbox code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.9em;background:#dde6f2;border-radius:5px;padding:1px 5px}
+/* why-100 slide */
+.w100{display:grid;grid-template-columns:780px 1fr;gap:40px;margin-top:14px}
+.code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:19px;line-height:1.45;background:#0d1d31;border:1px solid var(--line);border-radius:18px;padding:22px 26px;white-space:pre;color:#d6e6ff}
+.code .cm{color:#7f93b0}.code .ca{color:#ffbf47}.code .ct{color:#9cc8ff}
+.code .miss{display:inline-block;margin-top:6px;padding:2px 10px;border:2px dashed var(--red);border-radius:8px;color:var(--red);text-decoration:line-through}
+.code .lab{font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif;font-size:17px;font-weight:700;padding:2px 10px;border-radius:999px;margin-left:10px;vertical-align:2px}
+.lab.a{background:#4a3a10;color:#ffbf47}.lab.t{background:#1b3a63;color:#9cc8ff}.lab.m{background:var(--red2);color:var(--red)}
+.steps{display:flex;flex-direction:column;gap:14px}
+.step{display:flex;gap:16px;align-items:flex-start;font-size:23px;line-height:1.4}
+.step .n{flex:none;width:40px;height:40px;border-radius:50%;background:#1d3758;display:grid;place-items:center;font-weight:800;font-size:20px}
+.step.bad .n{background:var(--red);color:#2a0008}
+.strip{margin-top:16px;background:#33280e;border:1px solid #7a5d1c;border-radius:16px;padding:16px 22px;font-size:21px;line-height:1.45}
+/* assembly slide */
+.asm{display:grid;grid-template-columns:1fr 90px 1.25fr;gap:0;margin-top:26px;align-items:start}
+.asm h3{font-size:26px;margin:0 0 14px}
+.blk{border-radius:12px;padding:12px 18px;font-size:21px;font-weight:600;margin-bottom:8px;border:2px solid transparent}
+.blk.a{background:#4a3a10;color:#ffe2a3}.blk.t{background:#1b3a63;color:#cfe4ff}
+.blk.new{border-color:var(--green);background:#0f3326;color:#bff5dc}
+.blk.new b{color:var(--green)}
+.blk.run{background:transparent;border:2px dashed #4d6f99;color:var(--muted);text-align:center}
+.blk.run.ok{border-color:var(--green);color:var(--green)}
+.blk.res{text-align:center;font-size:22px}
+.asm .mid{font-size:44px;color:#4d6f99;text-align:center;padding-top:120px}
+.labels{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.labels .chip{font-size:19px;padding:8px 14px}
+/* pass@k slide */
+.pk{display:grid;grid-template-columns:1fr 1fr;gap:34px;margin-top:24px}
+.att{display:flex;gap:10px;margin:14px 0 18px}
+.att button{width:46px;height:46px;border-radius:12px;border:2px solid #33557f;background:#13263f;cursor:pointer;font-size:22px;font-weight:800;color:#5d7699}
+.att button.p{background:var(--green);border-color:var(--green);color:#002417}
+.ctl{display:flex;gap:18px;align-items:center;font-size:21px;color:var(--muted)}
+.ctl input[type=range]{flex:1;accent-color:var(--green);height:30px}
+.kbtn{display:inline-flex;background:#13263f;border:1px solid var(--line);border-radius:12px;padding:4px;gap:4px}
+.kbtn button{border:0;background:transparent;color:var(--muted);font-size:19px;font-weight:700;padding:8px 16px;border-radius:9px;cursor:pointer}
+.kbtn button.on{background:#24466f;color:var(--ink)}
+.score2{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:20px}
+.sc{border-radius:16px;padding:18px 20px}
+.sc.o{background:#20161d;border:2px solid #5e2a37}.sc.n{background:#0f241d;border:2px solid #1f6148}
+.sc .h{font-size:19px;color:var(--muted)}
+.sc .v{font-size:68px;font-weight:900;line-height:1.05;font-variant-numeric:tabular-nums}
+.cmp{width:100%;border-collapse:collapse;font-size:22px;margin-top:8px}
+.cmp th,.cmp td{padding:12px 10px;border-bottom:1px solid var(--line);text-align:left}
+.cmp th{font-size:18px;color:var(--muted);font-weight:600}
+.cmp td.num{font-weight:800;font-size:26px;font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div id="viewport"><div id="stage" role="application" aria-roledescription="presentation" aria-label="HumanEval explainer">
+<div id="progress"></div>
+<div id="hint">→ / space: next · ← back · R: replay · hover <span style="color:var(--blue)">ⓘ</span> terms for details</div>
+<div id="tipbox" role="tooltip"></div>
+
+<!-- 1. Title -->
+<section class="scene" data-title="Title">
+  <div class="title-wrap">
+    <p class="kicker">DeepEval · HumanEval benchmark</p>
+    <h1>The grader that ran<br>a stranger's code<br><span class="blue">in its own house.</span></h1>
+    <p class="lead">How we found it, how we fixed it, and how we proved the fix works.</p>
+    <div class="badges">
+      <span class="pill crit tip nomark" tabindex="0" data-tip="RubberDuck finding V-04 · rule DANGEROUS_BUILTIN · 2 occurrences in `deepeval/benchmarks/human_eval/human_eval.py`: `exec(compiled_code, …)` on model output (line 80) and `__import__(&quot;math&quot;)` inside the restricted globals (line 71).">RubberDuck: CRITICAL</span>
+      <span class="pill ok tip nomark" tabindex="0" data-tip="Re-scan of the patched branch with RubberDuck&#x27;s bugs/vulnerabilities profile: V-04 no longer reported; 0 DANGEROUS_BUILTIN and 0 TAINTED_FLOW hits under `deepeval/benchmarks/`.">Status: closed (re-scan confirmed)</span>
+      <span class="pill info">Pull request #2</span>
+    </div>
+  </div>
+</section>
+
+<!-- 2. Context -->
+<section class="scene" data-title="Context">
+  <p class="kicker">Context</p>
+  <h2>What we're working on</h2>
+  <p class="lead">DeepEval is an open-source toolkit for testing AI models. One of its built-in exams, <b class="blue">HumanEval</b>, checks whether a model can write working code.</p>
+  <div class="ctx">
+    <div class="card frag"><div class="icon">🔎</div><h3>A scan raised a flag</h3><p>RubberDuck's scan marked the way HumanEval runs model-written code as <b class="red">critical</b>: <span class="tip" tabindex="0" data-tip="The old grader passed model output straight to Python&#x27;s `exec()` inside the evaluator process (function `secure_exec`). There was no separate process, container or time limit.">no sandbox</span>.</p></div>
+    <div class="card frag"><div class="icon">🎯</div><h3>Not the judging path</h3><p>It doesn't touch DeepEval's AI-judge metrics. But <b>anyone who runs HumanEval</b> runs model-written code on their own machine.</p></div>
+    <div class="card frag"><div class="icon">🧪</div><h3>So we measured</h3><p>Old grader vs new grader, same inputs, <span class="tip" tabindex="0" data-tip="Canaries: env var `CANARY_SECRET=not-a-real-secret`, writes into throwaway temp dirs, an infinite loop under a timeout. Old-harness runs used the code at commit 895258b in a child process. No real keys, no network.">harmless stand-ins only</span>: a fake secret, a temp folder, a loop under a timer.</p></div>
+  </div>
+</section>
+
+<!-- 3. What is HumanEval -->
+<section class="scene" data-title="What is HumanEval" data-auto="pipeline">
+  <p class="kicker">Background</p>
+  <h2>What is HumanEval?</h2>
+  <p class="lead"><span class="tip" tabindex="0" data-tip="OpenAI&#x27;s HumanEval (Chen et al., 2021). Each row has a `prompt` (signature + docstring), `test` code and an `entry_point`. DeepEval now pins the Hugging Face dataset `openai/openai_humaneval` to a fixed revision, so the puzzles can&#x27;t change under you.">164 small coding puzzles</span>. The model writes the code; the grader runs it against <span class="tip" tabindex="0" data-tip="Each puzzle&#x27;s `test` field defines `def check(candidate):` with a list of `assert` statements. To run them you must call `check(&lt;the function&gt;)`.">hidden tests</span>.</p>
+  <div class="pipe">
+    <div class="pstep" data-p="0"><h4>1 · The puzzle</h4><div class="mono">Return only the
+fraction part of
+a number.
+
+3.5  →  0.5</div></div>
+    <div class="arrow">→</div>
+    <div class="pstep" data-p="1"><h4>2 · The model writes</h4><div class="mono"><span id="typer"></span></div></div>
+    <div class="arrow">→</div>
+    <div class="pstep" data-p="2"><h4>3 · Hidden tests run</h4><div class="mono">3.5    → 0.5  ✓
+1.33   → 0.33 ✓
+123.456→ 0.456 ✓</div></div>
+    <div class="arrow">→</div>
+    <div class="pstep" data-p="3"><h4>4 · Verdict</h4><div class="verdict green">PASS</div><p style="font-size:20px;color:var(--muted);text-align:center;margin:8px 0 0"><span class="tip" tabindex="0" data-tip="`n=200` attempts per puzzle by default, sampled at temperature 0.8 via the model&#x27;s `generate_samples()`.">Repeat up to 200 times per puzzle</span></p></div>
+  </div>
+  <p class="passk frag">The score, <span class="tip" tabindex="0" data-tip="Unbiased estimator from the HumanEval paper: with n attempts of which c pass, pass@k = 1 − C(n−c, k) / C(n, k). The benchmark score is the mean of this over all puzzles."><b class="blue">pass@k</b></span>, is the chance that at least one of k attempts passes. To get it, <b>the grader has to run code it didn't write.</b></p>
+</section>
+
+<!-- 4. Two problems -->
+<section class="scene" data-title="The two problems">
+  <p class="kicker">What was wrong</p>
+  <h2>Two core problems</h2>
+  <div class="two">
+    <div class="prob sec frag"><div class="n red">PROBLEM 1 · SECURITY</div><h3><span class="tip" tabindex="0" data-tip="`secure_exec(code)` called `compile()` then `exec()` on the model&#x27;s text inside the evaluator&#x27;s own Python process, sharing its memory, environment variables, open files and network.">Untrusted code ran inside the grader itself</span></h3><p>The model's code ran in the same program that holds your API keys, files and network access. There was <b>no sandbox</b>: no time limit and no separation from your machine.</p></div>
+    <div class="prob score frag"><div class="n amber">PROBLEM 2 · THE SCORE WAS WRONG</div><h3><span class="tip" tabindex="0" data-tip="The old code ran `answer + test_text`. The test text only defines `check(candidate)`; nothing appended `check(entry_point)`, so no `assert` ever executed. Phase 0 count: 164 of 164 test texts define `check`, 0 call it.">The tests never actually ran</span></h3><p>The test file defined the checks but nothing called them. Answers that do nothing passed, some correct answers failed, and the score only asked whether <i>any</i> attempt passed.</p></div>
+  </div>
+</section>
+
+<!-- 5. Problem 1 deep dive -->
+<section class="scene" data-title="Problem 1: security" data-auto="building">
+  <p class="kicker red">Problem 1 · Security</p>
+  <h2>A guest list at the door of a building with open walls</h2>
+  <div class="bld" id="bld">
+    <svg viewBox="0 0 900 560" aria-label="The grader's process as a building">
+      <rect x="40" y="40" width="820" height="480" rx="26" fill="#13263f"/>
+      <rect class="walls" x="40" y="40" width="820" height="480" rx="26" fill="none" stroke="#6cb4ff" stroke-width="6"/>
+      <text x="70" y="88" fill="#a9b8cc" font-size="26" font-weight="700">The grader's own program</text>
+      <!-- door with guest list -->
+      <rect x="20" y="250" width="44" height="120" rx="6" fill="#0b1624" stroke="#ffbf47" stroke-width="4"/>
+      <text x="80" y="300" fill="#ffbf47" font-size="20" font-weight="700">guest list</text>
+      <text x="80" y="326" fill="#ffbf47" font-size="18">(allowed functions)</text>
+      <!-- valuables -->
+      <g font-size="24" fill="#f3f6fb" font-weight="600">
+        <g><rect x="300" y="120" width="230" height="78" rx="14" fill="#1d3758"/><text x="320" y="168">🔑 API keys</text></g>
+        <g><rect x="580" y="120" width="230" height="78" rx="14" fill="#1d3758"/><text x="600" y="168">📁 Your files</text></g>
+        <g><rect x="300" y="400" width="230" height="78" rx="14" fill="#1d3758"/><text x="320" y="448">🌐 Network</text></g>
+        <g><rect x="580" y="400" width="230" height="78" rx="14" fill="#1d3758"/><text x="600" y="448">📊 The whole run</text></g>
+      </g>
+      <!-- reach lines -->
+      <g class="reach" stroke="#ff6161" stroke-width="4" stroke-dasharray="8 8" fill="none">
+        <path d="M410 300 L415 200"/><path d="M450 300 L690 200"/><path d="M410 350 L415 400"/><path d="M450 350 L690 400"/>
+      </g>
+      <!-- model code -->
+      <g id="intruder" transform="translate(-160 270)">
+        <rect width="150" height="80" rx="14" fill="#ff6161"/>
+        <text x="75" y="35" text-anchor="middle" font-size="20" font-weight="800" fill="#2a0008">model's</text>
+        <text x="75" y="60" text-anchor="middle" font-size="20" font-weight="800" fill="#2a0008">code</text>
+      </g>
+    </svg>
+    <div class="side">
+      <p class="frag">The only protection was a <span class="tip" tabindex="0" data-tip="A hand-written `__builtins__` dict of about 40 names (`len`, `range`, `sorted`, `print`, a few exception types, plus the `math` module). Anything not listed raised `NameError`."><b class="amber">guest list</b></span> of allowed functions at the door.</p>
+      <p class="frag">But the <span class="tip" tabindex="0" data-tip="Restricting `__builtins__` is not a security boundary in CPython: the attempt still runs in the same interpreter, and object introspection can reach modules that were never on the list. The Python docs warn against using `exec` this way for untrusted input."><b>walls are open</b></span>: in Python, ordinary objects link back to the rest of the program. Code let in at the door can usually walk around to everything else.</p>
+      <div class="card frag" style="margin-top:10px">
+        <div style="font-size:22px;color:var(--muted)"><span class="tip" tabindex="0" data-tip="`exec()` runs synchronously in the caller&#x27;s thread. The old code set no timeout or signal, so `while True: pass` blocks the whole benchmark run.">An attempt that loops forever</span>:</div>
+        <div class="timer red" id="loopTimer">0.0 s</div>
+        <div style="font-size:22px;color:var(--muted)" id="loopNote">no time limit…</div>
+      </div>
+      <p class="note">Measured: plain attempts to read the secret or open a file were blocked by the list. The open-walls point is general Python knowledge; we deliberately didn't build a bypass.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 6. Fix 1 -->
+<section class="scene" data-title="Fix 1: a sandbox" data-auto="room">
+  <p class="kicker green">Fix 1 · Security: a sandbox</p>
+  <h2>Every attempt runs in its own <span class="tip" tabindex="0" data-tip="New module `deepeval/benchmarks/human_eval/sandbox.py`, entry point `run_candidate(program, timeout=…, sandbox=&quot;subprocess&quot; | &quot;docker&quot;)`. It replaces `secure_exec`; the package now contains no `exec`, `eval` or `compile` calls.">sandbox</span>,<br>a sealed, short-lived process</h2>
+  <div class="toggle" role="group" aria-label="Before or after">
+    <button id="tBefore">Before</button><button id="tAfter" class="on">After</button>
+  </div>
+  <div id="roomWrap" class="state-after">
+    <svg class="fixsvg" viewBox="0 0 1400 520" aria-label="Where the model's code runs, before and after">
+      <rect x="20" y="30" width="760" height="460" rx="26" fill="#13263f" stroke="#6cb4ff" stroke-width="5"/>
+      <text x="50" y="80" fill="#a9b8cc" font-size="28" font-weight="700">The grader's own program</text>
+      <g font-size="24" fill="#f3f6fb" font-weight="600">
+        <rect x="60" y="120" width="210" height="70" rx="12" fill="#1d3758"/><text x="80" y="164">🔑 API keys</text>
+        <rect x="60" y="215" width="210" height="70" rx="12" fill="#1d3758"/><text x="80" y="259">📁 Your files</text>
+        <rect x="60" y="310" width="210" height="70" rx="12" fill="#1d3758"/><text x="80" y="354">📊 Results</text>
+      </g>
+      <!-- before: code inside -->
+      <g class="before-only">
+        <rect x="380" y="190" width="320" height="140" rx="18" fill="#ff6161"/>
+        <text x="540" y="250" text-anchor="middle" font-size="30" font-weight="800" fill="#2a0008">model's code</text>
+        <text x="540" y="290" text-anchor="middle" font-size="22" fill="#2a0008">runs right here</text>
+      </g>
+      <!-- after: sealed room outside -->
+      <g class="after-only">
+        <g data-tip="The grader writes the program to a fresh temp dir, starts `python -I -c &lt;launcher&gt;` with `subprocess.Popen`, sends a one-time token on stdin, and reads the result line back from stdout. Up to `max_workers` attempts run in parallel threads."><rect x="380" y="190" width="320" height="140" rx="18" fill="#1f3a5e" stroke="#3ddc97" stroke-width="3" stroke-dasharray="8 8"/>
+        <text x="540" y="252" text-anchor="middle" font-size="24" fill="#a9b8cc">sends the attempt</text>
+        <text x="540" y="286" text-anchor="middle" font-size="24" fill="#a9b8cc">gets back a verdict</text></g>
+        <path d="M700 260 L890 260" stroke="#3ddc97" stroke-width="5" marker-end="url(#ga)"/>
+        <defs><marker id="ga" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#3ddc97"/></marker></defs>
+        <g data-tip="A new Python process in isolated mode (`-I`: ignores PYTHON* env vars and the user&#x27;s site-packages), working dir = its own temp folder, `close_fds=True`, own session. The launcher imports the program as module `candidate` and reports passed / assertion_failed / runtime_error / syntax_error."><rect x="900" y="110" width="470" height="300" rx="26" fill="#0f241d" stroke="#3ddc97" stroke-width="5"/>
+        <text x="925" y="160" fill="#3ddc97" font-size="25" font-weight="800">Sandbox: 1 process per attempt</text>
+        <rect x="1030" y="210" width="220" height="100" rx="16" fill="#ff6161"/>
+        <text x="1140" y="268" text-anchor="middle" font-size="26" font-weight="800" fill="#2a0008">model's code</text>
+        <text x="1135" y="370" text-anchor="middle" font-size="22" fill="#a9b8cc">torn down after every attempt</text></g>
+      </g>
+    </svg>
+  </div>
+  <div class="guard">
+    <span class="chip frag"><span class="tip" tabindex="0" data-tip="`timeout=10.0` seconds by default. The process starts in its own session (`start_new_session=True`); on timeout the whole process group gets `SIGKILL` via `os.killpg`, so child processes die too. The run moves on to the next attempt.">⏱ Hard time limit</span></span>
+    <span class="chip frag"><span class="tip" tabindex="0" data-tip="The child gets `env={}`: an empty environment, so API keys in your shell aren&#x27;t inherited. Only names you list in `env=` are passed (plus SYSTEMROOT on Windows, which Python needs to start).">🫙 No keys passed in</span></span>
+    <span class="chip frag"><span class="tip" tabindex="0" data-tip="`tempfile.mkdtemp()` per attempt, used as the working directory and removed afterwards. Relative file writes land there and vanish.">🧹 Scratch folder, deleted</span></span>
+    <span class="chip frag"><span class="tip" tabindex="0" data-tip="POSIX `setrlimit` in the child: CPU seconds, file size (16 MB), open files (64), processes (64), no core dumps, and memory (`RLIMIT_AS`, 1 GB) where the OS enforces it (Linux; macOS refuses it). Output is capped at 64 KB.">📏 CPU, file &amp; process caps</span></span>
+    <span class="chip frag"><span class="tip" tabindex="0" data-tip="The launcher prints its verdict tagged with a random one-time token received on stdin. An attempt that calls `sys.exit(0)` or `os._exit(0)` before the tests finish never prints the tagged line, so it&#x27;s not counted as passing.">🔐 Can't fake a pass</span></span>
+  </div>
+</section>
+
+<!-- 7. Problem 2 playground -->
+<section class="scene" data-title="Problem 2: the score">
+  <p class="kicker amber">Problem 2 · The score was wrong</p>
+  <h2>Try it: hand the graders an answer</h2>
+  <div class="play">
+    <div class="answers" id="answers">
+      <button class="ans" data-a="correct">Correct answer<small>does the job</small></button>
+      <button class="ans" data-a="wrong">Wrong answer<small>always returns 0</small></button>
+      <button class="ans" data-a="crash">Crashing answer<small>divides by zero</small></button>
+      <button class="ans" data-a="nothing">Does nothing<small>returns nothing at all</small></button>
+      <button class="ans" data-a="typo">Typo<small>won't even parse</small></button>
+    </div>
+    <div class="graders">
+      <div class="grader old"><h3>Old grader</h3><p class="sub"><span class="tip" tabindex="0" data-tip="Ran `answer + test_text` with `exec()`. Any answer that defines cleanly counts as a pass; a `SyntaxError` or `NameError` at definition time counts as a fail, with the reason thrown away.">tests defined, never called</span></p><div class="stamp" id="stampOld"><div><div class="mark" style="color:#4a5f7e">?</div><div class="why">Pick an answer on the left</div></div></div></div>
+      <div class="grader new"><h3>New grader</h3><p class="sub"><span class="tip" tabindex="0" data-tip="Runs `prompt imports + answer + test_text + check(entry_point)` in a separate sandboxed process and reads back one of: passed, assertion_failed, runtime_error, syntax_error, timeout.">tests actually run</span></p><div class="stamp" id="stampNew"><div><div class="mark" style="color:#4a5f7e">?</div><div class="why">Pick an answer on the left</div></div></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- 8. Why do-nothing scored 100% -->
+<section class="scene" data-title="Why do-nothing scored 100%">
+  <p class="kicker amber">Problem 2 · How the old score reached 100%</p>
+  <h2>Why answers that do nothing scored 100%</h2>
+  <div class="w100">
+    <div class="code"><span class="cm"># What the old grader glued together and ran:</span>
+<span class="ca">def truncate_number(*args, **kwargs):</span><span class="lab a">model's answer</span>
+<span class="ca">    return None</span>
+
+<span class="ct">def check(candidate):</span><span class="lab t">puzzle's tests</span>
+<span class="ct">    assert candidate(3.5) == 0.5</span>
+<span class="ct">    assert abs(candidate(1.33) - 0.33) &lt; 1e-6</span>
+<span class="ct">    assert abs(candidate(123.456) - 0.456) &lt; 1e-6</span>
+
+<span class="miss">check(truncate_number)</span><span class="lab m">never added</span></div>
+    <div class="steps">
+      <div class="step frag"><div class="n">1</div><div>Python reads the answer. It's a valid function: <b>no error</b>.</div></div>
+      <div class="step frag"><div class="n">2</div><div>Python reads the tests. They only <i>define</i> <span class="tip" tabindex="0" data-tip="HumanEval&#x27;s test text is a module fragment: a `METADATA` dict and `def check(candidate):` full of asserts. Defining a function doesn&#x27;t run its body."><code>check</code></span>: <b>no error</b>.</div></div>
+      <div class="step frag bad"><div class="n">3</div><div>Nothing ever calls <span class="tip" tabindex="0" data-tip="Phase 0 measurement on the pinned dataset: 164 of 164 test texts define `check`; 0 call it; and nothing in the old DeepEval code appended a call."><code>check</code></span>, so <b class="red">not one assert runs</b>.</div></div>
+      <div class="step frag bad"><div class="n">4</div><div><span class="tip" tabindex="0" data-tip="Old loop: `try: secure_exec(answer + test); c += 1 except Exception: pass`. Then the task was marked correct if pass@k &gt; 0, which is true as soon as c ≥ 1. Overall = share of tasks marked correct.">No error counts as a pass</span>, and one pass marks the whole puzzle solved. <b class="red">Every puzzle: 100%.</b></div></div>
+    </div>
+  </div>
+  <div class="strip frag">And correct answers only got <b class="amber" data-k="pos_old">87.9%</b>: <span class="tip" tabindex="0" data-tip="Measured: all 19 failures are the type-hinted puzzles (has_close_elements, separate_paren_groups, below_zero, …). Each raised `NameError: name &#x27;List&#x27; is not defined` at definition time. The new `build_program()` prepends the prompt&#x27;s own imports and helper functions.">19 of 157 puzzles start with <code>from typing import List</code>. The grader dropped that line and blocked imports, so a correct answer's <code>List[float]</code> type hint crashed, and it was counted as a fail.</span></div>
+</section>
+
+<!-- 9. Fix 2a: run the tests -->
+<section class="scene" data-title="Fix 2: run the tests">
+  <p class="kicker green">Fix 2 · The score, part 1</p>
+  <h2>Build the full program, then actually call the tests</h2>
+  <div class="asm">
+    <div>
+      <h3 class="red">Before</h3>
+      <div class="blk a">Model's answer</div>
+      <div class="blk t">Test definitions <span style="font-weight:400">(never called)</span></div>
+      <div class="blk run">run inside the grader</div>
+      <div class="blk res">No error → <b class="red">pass</b></div>
+    </div>
+    <div class="mid">→</div>
+    <div>
+      <h3 class="green">After</h3>
+      <div class="blk new frag"><b>+</b> <span class="tip" tabindex="0" data-tip="New `build_program(prompt, completion, test, entry_point)`. It copies the prompt&#x27;s import lines and helper functions (everything before the entry function), so `from typing import List` and helpers such as `is_palindrome` exist when the answer runs.">Puzzle's own imports &amp; helpers</span></div>
+      <div class="blk a">Model's answer</div>
+      <div class="blk t">Test definitions</div>
+      <div class="blk new frag"><b>+</b> <span class="tip" tabindex="0" data-tip="The line that was missing: `check(&lt;entry_point&gt;)` is appended last, so every `assert` in the puzzle&#x27;s tests actually runs against the model&#x27;s function."><code>check(truncate_number)</code></span></div>
+      <div class="blk run ok frag"><span class="tip" tabindex="0" data-tip="`run_candidate(program, timeout=…)` per attempt; attempts for a puzzle run in parallel with a thread pool (`max_workers`, default min(8, CPUs)).">run in the sandbox (Fix 1)</span></div>
+      <div class="labels frag"><span class="chip"><span class="tip nomark" tabindex="0" data-tip="All asserts in `check()` held. Status `passed`."><b class="green">passed</b></span></span><span class="chip"><span class="tip nomark" tabindex="0" data-tip="An `assert` failed. Status `assertion_failed`."><b class="red">wrong answer</b></span></span><span class="chip"><span class="tip nomark" tabindex="0" data-tip="Any other exception while running, e.g. `ZeroDivisionError`, `NameError`. Status `runtime_error`."><b class="red">crashed</b></span></span><span class="chip"><span class="tip nomark" tabindex="0" data-tip="The code isn&#x27;t valid Python. Status `syntax_error`."><b class="red">didn't parse</b></span></span><span class="chip"><span class="tip nomark" tabindex="0" data-tip="Still running at the time limit; the process group was killed. Status `timeout`."><b class="amber">timed out</b></span></span></div>
+    </div>
+  </div>
+</section>
+
+<!-- 10. Fix 2b: the headline number -->
+<section class="scene" data-title="Fix 2: the headline number" data-auto="pk">
+  <p class="kicker green">Fix 2 · The score, part 2</p>
+  <h2>Score <i>how often</i> attempts pass, not <i>whether any</i> did</h2>
+  <div class="pk">
+    <div class="card">
+      <div style="font-size:24px;font-weight:700">One puzzle, 10 attempts <span style="font-weight:400;color:var(--muted);font-size:20px">· click to set how many pass</span></div>
+      <div class="att" id="att"></div>
+      <div class="ctl"><span>Passing:</span><input type="range" id="pkC" min="0" max="10" value="3" aria-label="Passing attempts"><b id="pkCv" style="color:var(--ink);min-width:70px">3 / 10</b>
+        <span class="kbtn" role="group" aria-label="k"><button data-k="1" class="on">k = 1</button><button data-k="5">k = 5</button></span></div>
+      <div class="score2">
+        <div class="sc o"><div class="h">Old: <span class="tip" tabindex="0" data-tip="Old code: a puzzle counted 1 if pass@k &gt; 0, i.e. if at least one of the n attempts passed, whatever k was. The overall score was the share of puzzles with any pass. Still available as `benchmark.any_pass_rate`.">any attempt passed?</span></div><div class="v red" id="pkOld">100%</div></div>
+        <div class="sc n"><div class="h">New: <span class="tip" tabindex="0" data-tip="pass@k = 1 − C(n−c, k) / C(n, k): the chance that a random draw of k attempts contains at least one pass. With n = 10 and c = 3, pass@1 = 30%. `predict()` now uses the number of samples actually returned as n.">pass@k</span></div><div class="v green" id="pkNew">30%</div></div>
+      </div>
+    </div>
+    <div class="card">
+      <div style="font-size:24px;font-weight:700;margin-bottom:6px">Why it matters: two models, every puzzle</div>
+      <table class="cmp">
+        <tr><th></th><th>Old score</th><th>New score (pass@1)</th></tr>
+        <tr><td>Model A: <b>1 of 10</b> attempts pass</td><td class="num red">100%</td><td class="num green">10%</td></tr>
+        <tr><td>Model B: <b>10 of 10</b> attempts pass</td><td class="num red">100%</td><td class="num green">100%</td></tr>
+      </table>
+      <p style="font-size:21px;line-height:1.45;color:var(--muted);margin:18px 0 0">The old number couldn't tell these models apart. The new headline is <span class="tip" tabindex="0" data-tip="`overall_accuracy` = mean of per-puzzle pass@k; `task_scores` gains a pass@k column; per-puzzle outcome counts are in `benchmark.outcomes`. This is a deliberate score change, in its own commit: results are not comparable with runs before this PR.">the average pass@k over all puzzles</span>, the number the HumanEval paper and leaderboards report.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 11. Difference -->
+<section class="scene" data-title="The difference" data-auto="bars">
+  <p class="kicker">Measured: same inputs, old vs new</p>
+  <h2>The difference</h2>
+  <div class="metrics">
+    <div class="metric"><h4><span class="tip" tabindex="0" data-tip="Negative control: for each of the 157 reachable puzzles, one attempt `def &lt;name&gt;(*args, **kwargs): return None`. Old: 157/157 passed. New: 152 assertion_failed + 5 runtime_error.">Answers that do nothing</span></h4><div class="goal">A correct grader scores these at 0%</div>
+      <div class="bar"><span>Old</span><div class="track"><div class="fill o" data-w="neg_old"></div></div><span class="val red" data-k="neg_old">100%</span></div>
+      <div class="bar"><span>New</span><div class="track"><div class="fill n" data-w="neg_new"></div></div><span class="val green" data-k="neg_new">0%</span></div></div>
+    <div class="metric"><h4><span class="tip" tabindex="0" data-tip="Positive control: each puzzle&#x27;s own canonical solution, starting at its `def` line, as a compliant model would return it. Old: 138/157 (the 19 type-hinted puzzles failed). New: 157/157.">Correct reference answers</span></h4><div class="goal">A correct grader scores these at 100%</div>
+      <div class="bar"><span>Old</span><div class="track"><div class="fill o" data-w="pos_old"></div></div><span class="val amber" data-k="pos_old">87.9%</span></div>
+      <div class="bar"><span>New</span><div class="track"><div class="fill n" data-w="pos_new"></div></div><span class="val green" data-k="pos_new">100%</span></div></div>
+    <div class="metric"><h4><span class="tip" tabindex="0" data-tip="`while True: pass`. New grader measured with `timeout=3`: status `timeout` at 3.01 s, and the next attempt in the same run still passed. The default limit is 10 s.">An attempt that loops forever</span></h4><div class="goal">Should be stopped; the run should go on (old: still running at 10 s, killed by our watchdog)</div>
+      <div class="bar"><span>Old</span><div class="track"><div class="fill o" data-w="loop_old"></div></div><span class="val red" data-k="loop_old">no limit</span></div>
+      <div class="bar"><span>New</span><div class="track"><div class="fill n" data-w="loop_new"></div></div><span class="val green" data-k="loop_new">stopped at 3 s</span></div></div>
+    <div class="metric"><h4><span class="tip" tabindex="0" data-tip="Parent process sets `CANARY_SECRET=not-a-real-secret`; the attempt prints whether it can see it. New: `CANARY_VISIBLE=False` (child env is empty). Old: same process, same environment; a plain `import os` was refused by the allow-list, and we deliberately did not try to get around it.">Fake secret in your environment</span></h4><div class="goal">The attempt must not see it</div>
+      <div class="bar"><span>Old</span><div class="track"><div class="fill o" data-w="sec_old"></div></div><span class="val amber">same program</span></div>
+      <div class="bar"><span>New</span><div class="track"><div class="fill n" data-w="sec_new"></div></div><span class="val green">not visible</span></div></div>
+  </div>
+  <div class="row frag" style="margin-top:34px;gap:22px">
+    <span class="chip" style="display:block;flex:1">🧾 <span class="tip" tabindex="0" data-tip="LiteLLM and gateway models return `(samples, cost)` from `generate_samples()`. The old loop iterated over that tuple and scored 0. New `_normalise_samples()` unwraps it.">Models that also report their cost</span>: <b class="red">&nbsp;scored 0&nbsp;</b> → <b class="green">&nbsp;1.0</b></span>
+    <span class="chip" style="display:block;flex:1">🧩 <span class="tip" tabindex="0" data-tip="One puzzle, attempts: correct, wrong (returns 0.0), crashing (1/0), unparsable. Old counted 3 of 4 as passing. New: 1 each of passed, assertion_failed, runtime_error, syntax_error (and timeout for a 5th, looping attempt).">Mixed answers</span>: <b class="red">&nbsp;3 of 4 counted as passing&nbsp;</b> → <b class="green">&nbsp;each one labelled</b></span>
+  </div>
+</section>
+
+<!-- 12. Impact -->
+<section class="scene" data-title="Impact">
+  <p class="kicker">Impact</p>
+  <h2>What this changes</h2>
+  <div class="impact">
+    <div class="card frag"><div class="icon">🛡️</div><h3>Safer machines</h3><p>Model code can't hang the run, can't reach the grader's memory, and isn't handed your <span class="tip" tabindex="0" data-tip="Child process environment is `env={}` unless you pass names explicitly with `env=`.">API keys</span>.</p></div>
+    <div class="card frag"><div class="icon">📏</div><h3>Scores that mean something</h3><p>Do-nothing answers now score <b data-k="neg_new">0%</b> and correct ones <b data-k="pos_new">100%</b>. The headline is the standard pass@k.</p></div>
+    <div class="card frag"><div class="icon">🔍</div><h3>Failures you can explain</h3><p>Every attempt is labelled: passed, wrong, crashed, didn't parse or timed out.</p></div>
+  </div>
+  <div class="trade">
+    <div class="card frag"><h4 class="amber">The honest trade-offs</h4>Scores aren't comparable with earlier runs. Each puzzle takes about <b data-k="cost_new">0.75 s</b> with <span class="tip" tabindex="0" data-tip="Measured: 5 puzzles × 200 attempts on a 10-core Mac. 1 worker: 4.27 s per puzzle (21 ms per attempt, mostly Python start-up). 8 workers: 0.75 s. Old in-process `exec`: 0.014 s.">8 workers</span>, against <b data-k="cost_old">0.014 s</b> before.</div>
+    <div class="card frag"><h4 class="amber">Not a complete wall</h4>The default room still runs as your user. We measured it writing a file outside its scratch folder. For models you don't trust, switch on the <span class="tip" tabindex="0" data-tip="`HumanEval(sandbox=&quot;docker&quot;)` runs each attempt with `docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit --memory --user 65534:65534`, mounting only the temp folder."><b>container option</b></span>.</div>
+  </div>
+</section>
+
+<!-- 13. Status -->
+<section class="scene" data-title="Status">
+  <p class="kicker green">Where it stands</p>
+  <h2>Fixed, proven, closed</h2>
+  <div class="checks">
+    <div class="check frag"><div class="tick">✓</div><div><span class="tip" tabindex="0" data-tip="Repository scan of the patched branch (bugs/vulnerabilities profile). V-04 gone; remaining `subprocess` hits are the intended sandbox launch, with no tainted data reaching them.">RubberDuck re-scan: finding closed</span><small>The same scan no longer reports it.</small></div></div>
+    <div class="check frag"><div class="tick">✓</div><div><span class="tip" tabindex="0" data-tip="`test_package_has_no_exec_eval_compile_or_dunder_import` scans the human_eval package source; `test_secure_exec_is_gone` checks the old function no longer exists.">No code-running shortcut left</span><small>An automated test guards against it coming back.</small></div></div>
+    <div class="check frag"><div class="tick">✓</div><div><span class="tip" tabindex="0" data-tip="26 new offline tests in `tests/test_benchmarks/test_human_eval_sandbox.py` (timeouts, env isolation, file confinement, output caps, fake exits, scoring), plus the existing suite. The Docker test is skipped when Docker isn&#x27;t running.">All tests pass</span><small>54 passed, 1 skipped (needs Docker).</small></div></div>
+    <div class="check frag"><div class="tick">✓</div><div>Decisions made<small>Separate-process default · standard pass@k · pinned dataset.</small></div></div>
+  </div>
+  <p class="lead frag" style="margin-top:44px">Pull request #2 is open for review.</p>
+</section>
+
+<nav id="nav" aria-label="Slides">
+  <button class="navbtn" id="prev" aria-label="Previous">←</button>
+  <div id="dots"></div>
+  <span id="count"></span>
+  <button class="navbtn" id="next" aria-label="Next">→</button>
+</nav>
+</div></div>
+
+<script src="data/results.js"></script>
+<script>
+(function(){
+"use strict";
+var R = window.RESULTS || null;
+/* ---- numbers from the measured data (fallbacks are the measured values) ---- */
+function pct(x){ return (Math.round(x*1000)/10).toString().replace(/\.0$/,"") + "%"; }
+var N = {neg_old:1, neg_new:0, pos_old:0.8789808917197452, pos_new:1, loop_new:3, cost_new:0.754, cost_old:0.0138};
+if (R && R.old && R.new) {
+  N.neg_old = R.old.negative.overall_accuracy; N.neg_new = R.new.negative.overall_accuracy;
+  N.pos_old = R.old.positive.overall_accuracy; N.pos_new = R.new.positive.overall_accuracy;
+  N.loop_new = R.new.containment_single.elapsed_s;
+  var w = "workers_" + R.meta.workers;
+  if (R.new.cost[w]) N.cost_new = R.new.cost[w].per_task_s;
+  N.cost_old = R.old.cost.per_task_s;
+}
+var TEXT = {neg_old:pct(N.neg_old), neg_new:pct(N.neg_new), pos_old:pct(N.pos_old), pos_new:pct(N.pos_new),
+  loop_old:"no limit", loop_new:"stopped at " + Math.round(N.loop_new) + " s",
+  cost_new:N.cost_new.toFixed(2) + " s", cost_old:N.cost_old.toFixed(3) + " s"};
+var WIDTH = {neg_old:N.neg_old*100, neg_new:Math.max(N.neg_new*100,1.5), pos_old:N.pos_old*100, pos_new:N.pos_new*100,
+  loop_old:100, loop_new:12, sec_old:100, sec_new:1.5};
+document.querySelectorAll("[data-k]").forEach(function(el){ var k=el.getAttribute("data-k"); if (TEXT[k]) el.textContent = TEXT[k]; });
+
+/* ---- stage scaling ---- */
+var stage = document.getElementById("stage");
+function fit(){ var s = Math.min(window.innerWidth/1600, window.innerHeight/900); stage.style.transform = "translate(-50%,-50%) scale(" + s + ")"; }
+window.addEventListener("resize", fit); fit();
+
+/* ---- slides + fragments ---- */
+var scenes = Array.prototype.slice.call(document.querySelectorAll(".scene"));
+var cur = 0, timers = [];
+var dots = document.getElementById("dots");
+scenes.forEach(function(s,i){
+  var d = document.createElement("button"); d.className="dot"; d.setAttribute("aria-label", "Slide " + (i+1) + ": " + s.dataset.title);
+  d.addEventListener("click", function(){ go(i); }); dots.appendChild(d);
+});
+function frags(s){ return Array.prototype.slice.call(s.querySelectorAll(".frag")); }
+function clearTimers(){ timers.forEach(clearTimeout); timers.forEach(clearInterval); timers = []; }
+function later(fn, ms){ timers.push(setTimeout(fn, ms)); }
+
+function go(i, fromBack){
+  if (i < 0 || i >= scenes.length) return;
+  clearTimers();
+  scenes.forEach(function(s,j){
+    s.classList.toggle("active", j===i); s.classList.toggle("past", j<i);
+    s.setAttribute("aria-hidden", j===i ? "false" : "true");
+  });
+  cur = i;
+  var fs = frags(scenes[i]);
+  fs.forEach(function(f){ f.classList.toggle("on", !!fromBack); });
+  Array.prototype.forEach.call(dots.children, function(d,j){ d.classList.toggle("on", j===i); });
+  document.getElementById("count").textContent = (i+1) + " / " + scenes.length;
+  document.getElementById("progress").style.width = ((i+1)/scenes.length*100) + "%";
+  if (location.hash !== "#" + (i+1)) history.replaceState(null, "", "#" + (i+1));
+  enter(scenes[i]);
+}
+function next(){
+  var fs = frags(scenes[cur]).filter(function(f){ return !f.classList.contains("on"); });
+  if (fs.length){ fs[0].classList.add("on"); onFrag(scenes[cur], frags(scenes[cur]).indexOf(fs[0])); return; }
+  go(cur+1);
+}
+function prev(){
+  var shown = frags(scenes[cur]).filter(function(f){ return f.classList.contains("on"); });
+  if (shown.length){ shown[shown.length-1].classList.remove("on"); return; }
+  go(cur-1, true);
+}
+document.getElementById("next").addEventListener("click", next);
+document.getElementById("prev").addEventListener("click", prev);
+document.addEventListener("keydown", function(e){
+  if (e.target && e.target.closest && e.target.closest(".ans,.toggle,.att,.kbtn")) { if (e.key===" "||e.key==="Enter") return; }
+  if (e.target && e.target.tagName === "INPUT") return;
+  if (["ArrowRight","PageDown"," "].indexOf(e.key) >= 0){ e.preventDefault(); next(); }
+  else if (["ArrowLeft","PageUp"].indexOf(e.key) >= 0){ e.preventDefault(); prev(); }
+  else if (e.key==="Home") go(0); else if (e.key==="End") go(scenes.length-1);
+  else if (e.key==="r"||e.key==="R") go(cur);
+  else if (/^[1-9]$/.test(e.key)) go(parseInt(e.key,10)-1);
+  else if (e.key==="0") go(9);
+});
+
+/* ---- per-scene animations ---- */
+function enter(s){
+  var a = s.dataset.auto;
+  if (a === "pipeline") pipeline(s);
+  if (a === "building") building();
+  if (a === "room") setRoom("after");
+  if (a === "bins") bins(s);
+  if (a === "bars") bars(s);
+  if (a === "pk") pkRender();
+}
+function onFrag(s, idx){
+  if (s.dataset.auto === "building" && idx === 1) document.getElementById("bld").classList.add("open");
+  if (s.dataset.auto === "building" && idx === 2) loopTimer();
+}
+
+function pipeline(s){
+  var steps = s.querySelectorAll(".pstep"); steps.forEach(function(p){ p.classList.remove("lit"); });
+  var typer = document.getElementById("typer"); typer.textContent=""; typer.className="typed";
+  var code = "def truncate_number(n):\n    return n % 1.0";
+  later(function(){ steps[0].classList.add("lit"); }, 300);
+  later(function(){ steps[1].classList.add("lit");
+    var i=0; var t=setInterval(function(){ typer.textContent = code.slice(0, ++i); if (i>=code.length){ clearInterval(t); typer.className=""; } }, 45); timers.push(t);
+  }, 1100);
+  later(function(){ steps[2].classList.add("lit"); }, 1100 + code.length*45 + 400);
+  later(function(){ steps[3].classList.add("lit"); }, 1100 + code.length*45 + 1300);
+}
+
+function building(){
+  var b = document.getElementById("bld"); b.classList.remove("open");
+  var g = document.getElementById("intruder"); g.style.transition="none"; g.setAttribute("transform","translate(-160 270)");
+  var t0 = performance.now(), from=-160, to=360;
+  function step(now){
+    var p = Math.min(1,(now-t0)/1400); var e = 1-Math.pow(1-p,3);
+    g.setAttribute("transform","translate(" + (from + (to-from)*e) + " 270)");
+    if (p<1 && scenes[cur].dataset.auto==="building") requestAnimationFrame(step);
+  }
+  later(function(){ t0 = performance.now(); requestAnimationFrame(step); }, 400);
+  document.getElementById("loopTimer").textContent = "0.0 s";
+  document.getElementById("loopNote").textContent = "no time limit…";
+}
+function loopTimer(){
+  var el = document.getElementById("loopTimer"), note = document.getElementById("loopNote"), t0 = performance.now();
+  var iv = setInterval(function(){
+    var s = (performance.now()-t0)/1000*2.5;
+    el.textContent = s.toFixed(1) + " s";
+    if (s > 10){ note.innerHTML = "<b class='red'>Measured: still running at 10 s</b>, when our test watchdog killed it. The old grader has no limit of its own."; }
+  }, 50); timers.push(iv);
+}
+
+/* playground: verdicts are the measured outcomes (old harness: tests never called) */
+var VERDICTS = {
+  correct: {old:["✓","PASS","green","Passed, because nothing crashed while the function was being defined."], neu:["✓","PASS","green","Ran the tests: every check passed."]},
+  wrong:   {old:["✓","PASS","wrongpass","Passed anyway: the tests were never run."], neu:["✗","WRONG ANSWER","red","A test caught the wrong result."]},
+  crash:   {old:["✓","PASS","wrongpass","Passed anyway: the crash only happens when the code is called, and nothing called it."], neu:["✗","CRASHED","red","Divided by zero while being tested."]},
+  nothing: {old:["✓","PASS","wrongpass","Passed anyway. Across every puzzle, do-nothing answers scored " + TEXT.neg_old + "."], neu:["✗","WRONG ANSWER","red","Fails the tests. Across every puzzle: " + TEXT.neg_new + "."]},
+  typo:    {old:["✗","FAIL","green","Failed, but with no reason recorded."], neu:["✗","DIDN'T PARSE","red","Labelled as a syntax error."]}
+};
+function stamp(el, v){
+  el.innerHTML = "<div class='pop'><div class='mark " + v[2] + "'>" + v[0] + "</div><div class='word " + v[2] + "'>" + v[1] + "</div><div class='why'>" + v[3] + "</div></div>";
+}
+document.querySelectorAll(".ans").forEach(function(b){
+  b.addEventListener("click", function(){
+    document.querySelectorAll(".ans").forEach(function(x){ x.classList.remove("sel"); }); b.classList.add("sel");
+    var v = VERDICTS[b.dataset.a];
+    stamp(document.getElementById("stampOld"), v.old);
+    setTimeout(function(){ stamp(document.getElementById("stampNew"), v.neu); }, 350);
+  });
+});
+
+/* fix 1 toggle */
+function setRoom(state){
+  document.getElementById("roomWrap").className = "state-" + state;
+  document.getElementById("tBefore").classList.toggle("on", state==="before");
+  document.getElementById("tAfter").classList.toggle("on", state==="after");
+}
+document.getElementById("tBefore").addEventListener("click", function(){ setRoom("before"); });
+document.getElementById("tAfter").addEventListener("click", function(){ setRoom("after"); });
+
+function bins(s){
+  var at = s.querySelectorAll(".attempt"); at.forEach(function(a){ a.classList.remove("in"); });
+  at.forEach(function(a,i){ later(function(){ a.classList.add("in"); }, 400 + i*450); });
+}
+function bars(s){
+  s.querySelectorAll(".fill").forEach(function(f){ f.style.width = "0"; });
+  later(function(){ s.querySelectorAll(".fill").forEach(function(f){ f.style.width = (WIDTH[f.dataset.w]||0) + "%"; }); }, 250);
+}
+
+/* tooltips: one box inside the stage, positioned in stage coordinates */
+var tipbox = document.getElementById("tipbox"), tipFor = null;
+function esc(t){ return t.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+function tipHTML(t){ return '<span class="tl">How it works</span>' + esc(t).replace(/`([^`]+)`/g, "<code>$1</code>"); }
+function showTip(el){
+  if (!el || el === tipFor) return; tipFor = el;
+  tipbox.innerHTML = tipHTML(el.getAttribute("data-tip"));
+  var sr = stage.getBoundingClientRect(), r = el.getBoundingClientRect(), k = sr.width / 1600;
+  var x = (r.left - sr.left) / k, y = (r.top - sr.top) / k, w = r.width / k, h = r.height / k;
+  tipbox.style.left = "0px"; tipbox.style.top = "0px"; tipbox.classList.add("on");
+  var bw = tipbox.offsetWidth, bh = tipbox.offsetHeight;
+  var left = Math.min(Math.max(x + w/2 - bw/2, 20), 1580 - bw);
+  var top = y - bh - 12; if (top < 20) top = Math.min(y + h + 12, 880 - bh);
+  tipbox.style.left = left + "px"; tipbox.style.top = top + "px";
+}
+function hideTip(){ tipFor = null; tipbox.classList.remove("on"); }
+stage.addEventListener("mouseover", function(e){ var t = e.target.closest && e.target.closest("[data-tip]"); if (t) showTip(t); else hideTip(); });
+stage.addEventListener("mouseleave", hideTip);
+stage.addEventListener("focusin", function(e){ var t = e.target.closest && e.target.closest("[data-tip]"); if (t) showTip(t); });
+stage.addEventListener("focusout", hideTip);
+stage.addEventListener("click", function(e){ var t = e.target.closest && e.target.closest(".tip"); if (t) { e.stopPropagation(); showTip(t); } });
+document.addEventListener("keydown", function(e){ if (e.key === "Escape") hideTip(); });
+
+/* pass@k widget */
+var pk = {c:3, k:1, n:10};
+function comb(n, r){ if (r < 0 || r > n) return 0; var v = 1; for (var i = 1; i <= r; i++) v = v * (n - r + i) / i; return v; }
+function passAtK(n, c, k){ if (c <= 0) return 0; if (n - c < k) return 1; return 1 - comb(n - c, k) / comb(n, k); }
+var att = document.getElementById("att");
+for (var ai = 0; ai < 10; ai++) { (function(i){ var b = document.createElement("button"); b.setAttribute("aria-label", "Set " + (i+1) + " passing"); b.addEventListener("click", function(){ pk.c = (pk.c === i+1) ? i : i+1; pkRender(); }); att.appendChild(b); })(ai); }
+document.getElementById("pkC").addEventListener("input", function(e){ pk.c = parseInt(e.target.value, 10); pkRender(); });
+document.querySelectorAll(".kbtn button").forEach(function(b){ b.addEventListener("click", function(){ pk.k = parseInt(b.getAttribute("data-k"), 10); pkRender(); }); });
+function pkRender(){
+  Array.prototype.forEach.call(att.children, function(b, i){ var p = i < pk.c; b.className = p ? "p" : ""; b.textContent = p ? "✓" : "✗"; });
+  document.getElementById("pkC").value = pk.c;
+  document.getElementById("pkCv").textContent = pk.c + " / 10";
+  document.querySelectorAll(".kbtn button").forEach(function(b){ b.classList.toggle("on", parseInt(b.getAttribute("data-k"),10) === pk.k); });
+  document.getElementById("pkOld").textContent = pk.c > 0 ? "100%" : "0%";
+  document.getElementById("pkNew").textContent = Math.round(passAtK(pk.n, pk.c, pk.k) * 100) + "%";
+  var nh = document.querySelector(".sc.n .h .tip"); if (nh) nh.textContent = "pass@" + pk.k;
+}
+pkRender();
+
+var STATIC = /[?&]all\b/.test(location.search);
+if (STATIC) document.body.classList.add("static");
+var start = parseInt((location.hash||"#1").slice(1),10);
+go(isNaN(start) ? 0 : Math.min(Math.max(start-1,0), scenes.length-1), STATIC);
+if (STATIC) { var sc=scenes[cur]; if (sc.dataset.auto==="building"){ document.getElementById("bld").classList.add("open"); } sc.querySelectorAll(".pstep").forEach(function(p){p.classList.add("lit");}); sc.querySelectorAll(".attempt").forEach(function(a){a.classList.add("in");}); sc.querySelectorAll(".fill").forEach(function(f){ f.style.width=(WIDTH[f.dataset.w]||0)+"%"; }); var ty=document.getElementById("typer"); if (sc.dataset.auto==="pipeline"){ clearTimers(); ty.textContent="def truncate_number(n):\n    return n % 1.0"; ty.className=""; } }
+})();
+</script>
+</body>
+</html>

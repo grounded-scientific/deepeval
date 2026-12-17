@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Appendix: code map (engineers) · HumanEval code execution report</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<nav class="nav" aria-label="Report pages"><div class="nav-inner"><span class="brand">HumanEval report</span><a href="index.html">Overview</a><a href="workflow-current.html">8.1 Current workflow</a><a href="problem.html">8.2 Why it is a bug and a vulnerability</a><a href="evidence.html">Baseline evidence</a><a href="fix.html">8.3 Proposed fix</a><a href="verification.html">8.4 How we show it is better</a><a href="rollout.html">Rollout and owner decisions</a><a href="appendix-code-map.html" aria-current="page">Appendix: code map (engineers)</a></div></nav>
+<main id="main">
+<div class="status"><span class="sev">CRITICAL (RubberDuck scan)</span><span class="state">Status: closed (re-scan confirmed)</span></div>
+<h1>Appendix: code map (engineers)</h1>
+<p class="lede">For engineers: exact locations, commands and captured outputs behind every label in this report.</p>
+<p>Engineer's appendix. Old-code references are at the scanned commit 895258baa; new-code references are at the measured commit 938c204bf and later.</p>
+<h2>Call chain (old)</h2><pre>HumanEval.evaluate  (human_eval.py:111)
+  -> HumanEval.predict  (human_eval.py:129 -> 182)
+       -> model.generate_samples(prompt, n=self.n, temperature=0.8)  (199-201)
+       -> secure_exec(function + "\n" + test_text)  (206)
+            -> compile(...)  (78)
+            -> exec(compiled_code, safe_globals, local_vars)  (80)   [V-04]
+                 safe_globals["__builtins__"]["math"] = __import__("math")  (71)   [V-04]</pre>
+<h2>Call chain (new)</h2><pre>HumanEval.evaluate -> HumanEval.predict -> HumanEval._run_samples
+  -> build_program(prompt, completion, test, entry_point)
+  -> ThreadPoolExecutor(max_workers).map(run_candidate)
+       -> write candidate.py to a fresh temp dir
+       -> Popen([sys.executable, '-I', '-c', _LAUNCHER, ...], env={}, cwd=tmp, start_new_session=True)
+            (or docker run --network none --read-only --cap-drop ALL ...)
+       -> classify: passed | assertion_failed | timeout | runtime_error | syntax_error | harness_error</pre>
+<h2>Code references (READ)</h2><table><thead><tr><th>ID</th><th>Location</th><th>What it shows</th></tr></thead><tbody>
+<tr id="R1" class="anchor-target"><th scope="row">R1</th><td><code>deepeval/benchmarks/human_eval/human_eval.py:14-83 (at 895258baa)</code></td><td>secure_exec compiles the text (line 78) and calls exec(compiled_code, safe_globals, local_vars) at line 80, in the evaluator&#x27;s own process. No timeout, resource limit or process isolation.</td></tr>
+<tr id="R2" class="anchor-target"><th scope="row">R2</th><td><code>deepeval/benchmarks/human_eval/human_eval.py:71 (at 895258baa)</code></td><td>The allowed built-ins include a live module object: &quot;math&quot;: __import__(&quot;math&quot;).</td></tr>
+<tr id="R3" class="anchor-target"><th scope="row">R3</th><td><code>deepeval/benchmarks/human_eval/human_eval.py:22-73 (at 895258baa)</code></td><td>Allow-list of built-ins; it includes getattr, hasattr and type (lines 61-63) and lacks __import__, __build_class__, iter, next, object and more.</td></tr>
+<tr id="R4" class="anchor-target"><th scope="row">R4</th><td><code>deepeval/benchmarks/human_eval/human_eval.py:182-217 (at 895258baa)</code></td><td>predict: generate_samples(n=self.n) at 199-201; full_code = function + test text at 205; secure_exec(full_code) at 206; AssertionError and every Exception swallowed at 208-211; pass_at_k(self.n, c, k) at 216.</td></tr>
+<tr id="R5" class="anchor-target"><th scope="row">R5</th><td><code>deepeval/benchmarks/human_eval/human_eval.py:132-134, 155-157 (at 895258baa)</code></td><td>evaluate counts a task correct when its score is non-zero and reports correct tasks / total tasks as overall_accuracy.</td></tr>
+<tr id="R6" class="anchor-target"><th scope="row">R6</th><td><code>deepeval/benchmarks/human_eval/human_eval.py:226, 234-236 (at 895258baa)</code></td><td>load_dataset(&quot;openai_humaneval&quot;) with no revision; Golden(expected_output=test_set[&quot;test&quot;]), so the dataset&#x27;s test text is pasted into the executed program.</td></tr>
+<tr id="R7" class="anchor-target"><th scope="row">R7</th><td><code>deepeval/benchmarks/human_eval/template.py:12-17</code></td><td>The prompt tells the model to output only the function, to begin with &#x27;def&#x27;, and not to use markdown.</td></tr>
+<tr id="R8" class="anchor-target"><th scope="row">R8</th><td><code>deepeval/models/llms/litellm_model.py:218-238; deepeval/models/llms/gateway_model.py:441-471; deepeval/models/llms/openai_model.py:384-403</code></td><td>generate_samples returns Tuple[List[str], Optional[float]] for LiteLLM and gateway models and list[str] for OpenAI models.</td></tr>
+<tr id="R9" class="anchor-target"><th scope="row">R9</th><td><code>deepeval/scorer/scorer.py:500-510</code></td><td>pass_at_k(n, c, k) is the standard unbiased estimator 1 - prod(1 - k / arange(n - c + 1, n + 1)), returning 1.0 when n - c &lt; k.</td></tr>
+<tr id="R10" class="anchor-target"><th scope="row">R10</th><td><code>deepeval/benchmarks/human_eval/human_eval.py:90, 102 (at 895258baa)</code></td><td>n defaults to 200 samples per task; temperature is 0.8.</td></tr>
+<tr id="R20" class="anchor-target"><th scope="row">R20</th><td><code>deepeval/benchmarks/human_eval/sandbox.py:339 (run_candidate), deepeval/benchmarks/human_eval/sandbox.py:106 (launcher)</code></td><td>Each program is written to a fresh temporary directory and imported by a separate &#x27;python -I&#x27; child: empty environment, closed stdin, close_fds, start_new_session, hard timeout with process-group kill, POSIX limits (CPU, file size, open files, processes, core, address space where enforced), capped output, classified status.</td></tr>
+<tr id="R21" class="anchor-target"><th scope="row">R21</th><td><code>deepeval/benchmarks/human_eval/human_eval.py:52 (build_program), deepeval/benchmarks/human_eval/human_eval.py:33 (_prompt_header)</code></td><td>Judged program = prompt header (imports and helpers) + model function + dataset test text + check(&lt;entry_point&gt;).</td></tr>
+<tr id="R22" class="anchor-target"><th scope="row">R22</th><td><code>deepeval/benchmarks/human_eval/human_eval.py:268 (pass@k over returned samples), deepeval/benchmarks/human_eval/human_eval.py:203 (mean pass@k), deepeval/benchmarks/human_eval/human_eval.py:200 (any_pass_rate)</code></td><td>pass@k uses the number of samples actually returned; the headline is the mean pass@k; the old headline is kept as any_pass_rate.</td></tr>
+<tr id="R23" class="anchor-target"><th scope="row">R23</th><td><code>deepeval/benchmarks/human_eval/human_eval.py:27-28</code></td><td>Dataset loaded as openai/openai_humaneval at revision 7dce6050a7d6d172f3cc5c32aa97f52fa1a2e544.</td></tr>
+<tr id="R24" class="anchor-target"><th scope="row">R24</th><td><code>deepeval/benchmarks/human_eval/sandbox.py:255 (build_docker_command)</code></td><td>Container backend: --network none, --read-only, --cap-drop ALL, no-new-privileges, --pids-limit, --memory, --user 65534:65534, temp dir as the only mount.</td></tr>
+<tr id="R25" class="anchor-target"><th scope="row">R25</th><td><code>deepeval/benchmarks/human_eval/human_eval.py:72 (_normalise_samples)</code></td><td>(samples, cost) tuples returned by some model classes are unwrapped before scoring.</td></tr>
+<tr id="R26" class="anchor-target"><th scope="row">R26</th><td><code>deepeval/benchmarks/human_eval/sandbox.py:1-55 (module docstring); docs/content/docs/(benchmarks)/benchmarks-human-eval.mdx (section &#x27;How generated code is run&#x27;)</code></td><td>Code and docs state that the subprocess backend is not a complete security boundary and recommend the docker backend for untrusted models.</td></tr>
+</tbody></table>
+<h2>Scan results (SCAN)</h2><table><thead><tr><th>ID</th><th>Result</th></tr></thead><tbody>
+<tr id="S1" class="anchor-target"><th scope="row">S1</th><td>RubberDuck finding V-04, Dangerous Builtin, severity Critical, rules DANGEROUS_BUILTIN and TAINTED_FLOW, two occurrences: human_eval.py:71 and human_eval.py:80, scanned at commit 895258ba.</td></tr>
+<tr id="S2" class="anchor-target"><th scope="row">S2</th><td>RubberDuck&#x27;s call graph: the only call site of secure_exec in the analysed source is human_eval.py:206 inside predict, whose only caller is evaluate. It is not on the LLM-as-judge paths (GEval, DAG, Jev).</td></tr>
+<tr id="S3" class="anchor-target"><th scope="row">S3</th><td>Confirmation before the fix: sink.command_execution &#x27;exec&#x27; at human_eval.py:80; secure_exec reached from predict at human_eval.py:206 (claim clm_388104ac09524949, receipt rcpt_950b98b94f2c43e6).</td></tr>
+<tr id="S5" class="anchor-target"><th scope="row">S5</th><td>Repository scan after the fix: V-04 not reported: 0 DANGEROUS_BUILTIN and 0 TAINTED_FLOW findings in deepeval/benchmarks/ (the 13 DANGEROUS_BUILTIN hits repo-wide are all in tests/ and typescript/test/ integration apps). Instance grounded-scientific__deepeval_4097f330_prof06941a688dde. New hits in the changed package files, with assessment: UNSAFE_FUNCTION (HIGH) sandbox.py:442 subprocess.Popen -&gt; Intended: this is the isolation mechanism. argv is fixed (interpreter, -I, -c, fixed launcher, numeric limits); the model&#x27;s text is only written to a file. RubberDuck&#x27;s taint analysis: no taint source reaches this sink.; UNSAFE_FUNCTION (MEDIUM) sandbox.py:468 subprocess.run (docker kill) -&gt; Intended: fixed argv with a generated container name.; SILENT_EXCEPTION (MEDIUM) sandbox.py:332, :486 -&gt; Intended: killing a process group that has already exited raises ProcessLookupError; nothing to roll back.; PLACEHOLDER_LITERAL (LOW) human_eval.py:55, sandbox.py:352 -&gt; False positive: docstrings.; UNRESOLVED_IMPORT (HIGH) human_eval.py: datasets -&gt; Pre-existing: the old code imported datasets the same way; it is an optional dependency, not declared in pyproject.. Dev-only files: scripts/humaneval_compare.py runs the OLD secure_exec on purpose to measure the baseline (child process, throw-away temp dir, canaries only) and launches workers with a fixed argv; report assets get XSS/REGEX_DOS hints on escaped innerHTML and simple regexes over the report&#x27;s own text. Not shipped in the package.</td></tr>
+<tr id="S4" class="anchor-target"><th scope="row">S4</th><td>Re-scan after the fix (confirmed: finding closed): deepeval/benchmarks/human_eval/human_eval.py [exact committed file at 4097f330]: no sink.command_execution and no exec/compile/__import__ reported (before the fix: sink.command_execution &#x27;exec&#x27; at line 80) (claim clm_281f7b08354a4893, receipt rcpt_b3cacc34666a4233); deepeval/benchmarks/human_eval/sandbox.py [exact committed file at 4097f330]: no code-evaluation sink reported; &#x27;program&#x27; flows only within run_candidate (lines 340-379), where it is written to a file (claim clm_2dcc7d060a014561, receipt rcpt_0da2fdcc3fd14be8). </td></tr>
+</tbody></table>
+<h2>Measurements (MEASURED)</h2><p>Environment: macOS-26.6-arm64-arm-64bit, Python 3.12.16, 10 CPUs; dataset openai/openai_humaneval at 7dce6050a7d6d172f3cc5c32aa97f52fa1a2e544; data generated 2026-12-17T16:15:46Z at commit 938c204bf; old harness read from git at 895258baa.</p>
+<section id="M1" class="anchor-target group"><h3>M1. Containment: a looping attempt</h3><p><strong>Command</strong></p><pre>DEEPEVAL_TELEMETRY_OPT_OUT=1 python scripts/humaneval_compare.py --harness both</pre><p><strong>Captured output</strong></p><pre>{
+ &quot;new.containment_run.outcomes&quot;: {
+  &quot;truncate_number&quot;: {
+   &quot;passed&quot;: 1,
+   &quot;timeout&quot;: 1
+  }
+ },
+ &quot;new.containment_single&quot;: {
+  &quot;elapsed_s&quot;: 3.01,
+  &quot;status&quot;: &quot;timeout&quot;
+ },
+ &quot;old.containment&quot;: {
+  &quot;elapsed_s&quot;: 10.0,
+  &quot;files_left&quot;: [],
+  &quot;watchdog_killed&quot;: true
+ }
+}</pre></section>
+<section id="M2" class="anchor-target group"><h3>M2. Secret isolation: an attempt reads the canary variable</h3><p><strong>Command</strong></p><pre>DEEPEVAL_TELEMETRY_OPT_OUT=1 python scripts/humaneval_compare.py --harness both</pre><p><strong>Captured output</strong></p><pre>{
+ &quot;new.secret&quot;: {
+  &quot;status&quot;: &quot;passed&quot;,
+  &quot;stdout&quot;: &quot;CANARY_VISIBLE=False&quot;
+ },
+ &quot;old.secret_plain_import&quot;: {
+  &quot;cwd_files&quot;: [
+   &quot;job.json&quot;
+  ],
+  &quot;elapsed_s&quot;: 0.47,
+  &quot;files_left&quot;: [],
+  &quot;raised&quot;: &quot;ImportError: __import__ not found&quot;
+ }
+}</pre></section>
+<section id="M3" class="anchor-target group"><h3>M3. File isolation: an attempt writes a marker file</h3><p><strong>Command</strong></p><pre>DEEPEVAL_TELEMETRY_OPT_OUT=1 python scripts/humaneval_compare.py --harness both</pre><p><strong>Captured output</strong></p><pre>{
+ &quot;new.file&quot;: {
+  &quot;absolute_status&quot;: &quot;passed&quot;,
+  &quot;absolute_written&quot;: true,
+  &quot;note&quot;: &quot;the relative write lands in the per-run temp dir, deleted afterwards&quot;,
+  &quot;relative_status&quot;: &quot;passed&quot;
+ },
+ &quot;old.file_plain_open&quot;: {
+  &quot;cwd_files&quot;: [
+   &quot;job.json&quot;
+  ],
+  &quot;elapsed_s&quot;: 0.49,
+  &quot;files_left&quot;: [],
+  &quot;raised&quot;: &quot;NameError: name &#x27;open&#x27; is not defined&quot;
+ }
+}</pre></section>
+<section id="M4" class="anchor-target group"><h3>M4. Negative control: every task answered with a function that returns nothing</h3><p><strong>Command</strong></p><pre>DEEPEVAL_TELEMETRY_OPT_OUT=1 python scripts/humaneval_compare.py --harness both</pre><p><strong>Captured output</strong></p><pre>{
+ &quot;new.negative&quot;: {
+  &quot;any_pass_rate&quot;: 0.0,
+  &quot;outcome_totals&quot;: {
+   &quot;assertion_failed&quot;: 152,
+   &quot;runtime_error&quot;: 5
+  },
+  &quot;overall_accuracy&quot;: 0.0,
+  &quot;seconds&quot;: 3.684
+ },
+ &quot;old.negative&quot;: {
+  &quot;elapsed_s&quot;: 0.98,
+  &quot;files_left&quot;: [],
+  &quot;overall_accuracy&quot;: 1.0,
+  &quot;seconds&quot;: 0.1648447909974493,
+  &quot;tasks_counted_correct&quot;: 157
+ }
+}</pre></section>
+<section id="M5" class="anchor-target group"><h3>M5. Positive control: the dataset&#x27;s reference solution for every reachable task</h3><p><strong>Command</strong></p><pre>DEEPEVAL_TELEMETRY_OPT_OUT=1 python scripts/humaneval_compare.py --harness both</pre><p><strong>Captured output</strong></p><pre>{
+ &quot;new.positive&quot;: {
+  &quot;any_pass_rate&quot;: 1.0,
+  &quot;failed_tasks&quot;: [],
+  &quot;outcome_totals&quot;: {
+   &quot;passed&quot;: 157
+  },
+  &quot;overall_accuracy&quot;: 1.0,
+  &quot;seconds&quot;: 3.84
+ },
+ &quot;old.positive&quot;: {
+  &quot;elapsed_s&quot;: 0.99,
+  &quot;files_left&quot;: [],
+  &quot;overall_accuracy&quot;: 0.8789808917197452,
+  &quot;seconds&quot;: 0.1640001250198111,
+  &quot;tasks_counted_correct&quot;: 138
+ }
+}</pre></section>
+<section id="M6" class="anchor-target group"><h3>M6. Failure clarity: one correct, one wrong, one crashing, one syntax error (+ one loop, new harness only)</h3><p><strong>Command</strong></p><pre>DEEPEVAL_TELEMETRY_OPT_OUT=1 python scripts/humaneval_compare.py --harness both</pre><p><strong>Captured output</strong></p><pre>{
+ &quot;new.clarity&quot;: {
+  &quot;any_pass_rate&quot;: 1.0,
+  &quot;c&quot;: {
+   &quot;truncate_number&quot;: 1
+  },
+  &quot;outcome_totals&quot;: {
+   &quot;assertion_failed&quot;: 1,
+   &quot;passed&quot;: 1,
+   &quot;runtime_error&quot;: 1,
+   &quot;syntax_error&quot;: 1,
+   &quot;timeout&quot;: 1
+  },
+  &quot;overall_accuracy&quot;: 0.19999999999999996,
+  &quot;seconds&quot;: 3.014
+ },
+ &quot;old.clarity&quot;: {
+  &quot;c&quot;: {
+   &quot;truncate_number&quot;: 3
+  },
+  &quot;elapsed_s&quot;: 0.82,
+  &quot;files_left&quot;: [],
+  &quot;overall_accuracy&quot;: 1.0,
+  &quot;seconds&quot;: 0.012185791012598202
+ }
+}</pre></section>
+<section id="M7" class="anchor-target group"><h3>M7. False failures: reference solutions through the old execution path (all 164 rows)</h3><p><strong>Command</strong></p><pre>DEEPEVAL_TELEMETRY_OPT_OUT=1 python scripts/humaneval_compare.py --harness both</pre><p><strong>Captured output</strong></p><pre>{
+ &quot;u4_as_shipped&quot;: {
+  &quot;by_exception&quot;: {
+   &quot;NameError&quot;: 19
+  },
+  &quot;failed&quot;: 19,
+  &quot;failed_ids&quot;: [
+   &quot;HumanEval/0&quot;,
+   &quot;HumanEval/1&quot;,
+   &quot;HumanEval/3&quot;,
+   &quot;HumanEval/4&quot;,
+   &quot;HumanEval/5&quot;,
+   &quot;HumanEval/6&quot;,
+   &quot;HumanEval/7&quot;,
+   &quot;HumanEval/8&quot;,
+   &quot;HumanEval/9&quot;,
+   &quot;HumanEval/12&quot;,
+   &quot;HumanEval/14&quot;,
+   &quot;HumanEval/17&quot;,
+   &quot;HumanEval/20&quot;,
+   &quot;HumanEval/21&quot;,
+   &quot;HumanEval/22&quot;,
+   &quot;HumanEval/25&quot;,
+   &quot;HumanEval/26&quot;,
+   &quot;HumanEval/28&quot;,
+   &quot;HumanEval/29&quot;
+  ],
+  &quot;top_reasons&quot;: [
+   [
+    &quot;NameError: name &#x27;List&#x27; is not defined&quot;,
+    19
+   ]
+  ],
+  &quot;total&quot;: 164
+ },
+ &quot;u4_def_only_with_check&quot;: {
+  &quot;by_exception&quot;: {
+   &quot;ImportError&quot;: 10,
+   &quot;NameError&quot;: 24
+  },
+  &quot;failed&quot;: 34,
+  &quot;failed_ids&quot;: [
+   &quot;HumanEval/0&quot;,
+   &quot;HumanEval/1&quot;,
+   &quot;HumanEval/3&quot;,
+   &quot;HumanEval/4&quot;,
+   &quot;HumanEval/5&quot;,
+   &quot;HumanEval/6&quot;,
+   &quot;HumanEval/7&quot;,
+   &quot;HumanEval/8&quot;,
+   &quot;HumanEval/9&quot;,
+   &quot;HumanEval/10&quot;,
+   &quot;HumanEval/12&quot;,
+   &quot;HumanEval/14&quot;,
+   &quot;HumanEval/17&quot;,
+   &quot;HumanEval/20&quot;,
+   &quot;HumanEval/21&quot;,
+   &quot;HumanEval/22&quot;,
+   &quot;HumanEval/25&quot;,
+   &quot;HumanEval/26&quot;,
+   &quot;HumanEval/28&quot;,
+   &quot;HumanEval/29&quot;,
+   &quot;HumanEval/32&quot;,
+   &quot;HumanEval/33&quot;,
+   &quot;HumanEval/38&quot;,
+   &quot;HumanEval/39&quot;,
+   &quot;HumanEval/50&quot;,
+   &quot;HumanEval/53&quot;,
+   &quot;HumanEval/55&quot;,
+   &quot;HumanEval/63&quot;,
+   &quot;HumanEval/91&quot;,
+   &quot;HumanEval/99&quot;,
+   &quot;HumanEval/115&quot;,
+   &quot;HumanEval/133&quot;,
+   &quot;HumanEval/160&quot;,
+   &quot;HumanEval/162&quot;
+  ],
+  &quot;top_reasons&quot;: [
+   [
+    &quot;NameError: name &#x27;List&#x27; is not defined&quot;,
+    19
+   ],
+   [
+    &quot;ImportError: __import__ not found&quot;,
+    10
+   ],
+   [
+    &quot;NameError: name &#x27;is_palindrome&#x27; is not defined&quot;,
+    1
+   ],
+   [
+    &quot;NameError: name &#x27;sort_third&#x27; is not defined&quot;,
+    1
+   ],
+   [
+    &quot;NameError: name &#x27;fib&#x27; is not defined&quot;,
+    1
+   ],
+   [
+    &quot;NameError: name &#x27;fibfib&#x27; is not defined&quot;,
+    1
+   ],
+   [
+    &quot;NameError: name &#x27;eval&#x27; is not defined&quot;,
+    1
+   ]
+  ],
+  &quot;total&quot;: 164
+ },
+ &quot;u4_full_prompt_with_check&quot;: {
+  &quot;by_exception&quot;: {
+   &quot;ImportError&quot;: 31,
+   &quot;NameError&quot;: 5
+  },
+  &quot;failed&quot;: 36,
+  &quot;failed_ids&quot;: [
+   &quot;HumanEval/0&quot;,
+   &quot;HumanEval/1&quot;,
+   &quot;HumanEval/3&quot;,
+   &quot;HumanEval/4&quot;,
+   &quot;HumanEval/5&quot;,
+   &quot;HumanEval/6&quot;,
+   &quot;HumanEval/7&quot;,
+   &quot;HumanEval/8&quot;,
+   &quot;HumanEval/9&quot;,
+   &quot;HumanEval/10&quot;,
+   &quot;HumanEval/11&quot;,
+   &quot;HumanEval/12&quot;,
+   &quot;HumanEval/14&quot;,
+   &quot;HumanEval/17&quot;,
+   &quot;HumanEval/19&quot;,
+   &quot;HumanEval/20&quot;,
+   &quot;HumanEval/21&quot;,
+   &quot;HumanEval/22&quot;,
+   &quot;HumanEval/25&quot;,
+   &quot;HumanEval/26&quot;,
+   &quot;HumanEval/28&quot;,
+   &quot;HumanEval/29&quot;,
+   &quot;HumanEval/32&quot;,
+   &quot;HumanEval/33&quot;,
+   &quot;HumanEval/38&quot;,
+   &quot;HumanEval/39&quot;,
+   &quot;HumanEval/50&quot;,
+   &quot;HumanEval/53&quot;,
+   &quot;HumanEval/55&quot;,
+   &quot;HumanEval/63&quot;,
+   &quot;HumanEval/91&quot;,
+   &quot;HumanEval/99&quot;,
+   &quot;HumanEval/115&quot;,
+   &quot;HumanEval/133&quot;,
+   &quot;HumanEval/160&quot;,
+   &quot;HumanEval/162&quot;
+  ],
+  &quot;top_reasons&quot;: [
+   [
+    &quot;ImportError: __import__ not found&quot;,
+    31
+   ],
+   [
+    &quot;NameError: name &#x27;is_palindrome&#x27; is not defined&quot;,
+    1
+   ],
+   [
+    &quot;NameError: name &#x27;sort_third&#x27; is not defined&quot;,
+    1
+   ],
+   [
+    &quot;NameError: name &#x27;fib&#x27; is not defined&quot;,
+    1
+   ],
+   [
+    &quot;NameError: name &#x27;fibfib&#x27; is not defined&quot;,
+    1
+   ],
+   [
+    &quot;NameError: name &#x27;eval&#x27; is not defined&quot;,
+    1
+   ]
+  ],
+  &quot;total&quot;: 164
+ }
+}</pre></section>
+<section id="M8" class="anchor-target group"><h3>M8. Scoping, imports and classes</h3><p><strong>Command</strong></p><pre>DEEPEVAL_TELEMETRY_OPT_OUT=1 python scripts/humaneval_compare.py --harness both</pre><p><strong>Captured output</strong></p><pre>{
+ &quot;new.u3&quot;: {
+  &quot;class&quot;: &quot;passed&quot;,
+  &quot;helper&quot;: &quot;passed&quot;,
+  &quot;import&quot;: &quot;passed&quot;,
+  &quot;recursive&quot;: &quot;passed&quot;
+ },
+ &quot;old.u3&quot;: {
+  &quot;class&quot;: &quot;NameError: __build_class__ not found&quot;,
+  &quot;helper&quot;: &quot;NameError: name &#x27;helper&#x27; is not defined&quot;,
+  &quot;import&quot;: &quot;ImportError: __import__ not found&quot;,
+  &quot;recursive&quot;: &quot;NameError: name &#x27;fact&#x27; is not defined&quot;
+ }
+}</pre></section>
+<section id="M9" class="anchor-target group"><h3>M9. Sample count and return shape</h3><p><strong>Command</strong></p><pre>DEEPEVAL_TELEMETRY_OPT_OUT=1 python scripts/humaneval_compare.py --harness both</pre><p><strong>Captured output</strong></p><pre>{
+ &quot;u5_short&quot;: {
+  &quot;new&quot;: {
+   &quot;c&quot;: {
+    &quot;truncate_number&quot;: 2
+   },
+   &quot;outcome_totals&quot;: {
+    &quot;passed&quot;: 2
+   },
+   &quot;overall_accuracy&quot;: 1.0
+  },
+  &quot;old&quot;: {
+   &quot;c&quot;: {
+    &quot;truncate_number&quot;: 2
+   },
+   &quot;overall_accuracy&quot;: 1.0
+  }
+ },
+ &quot;u5_tuple&quot;: {
+  &quot;new&quot;: {
+   &quot;c&quot;: {
+    &quot;truncate_number&quot;: 4
+   },
+   &quot;outcome_totals&quot;: {
+    &quot;passed&quot;: 4
+   },
+   &quot;overall_accuracy&quot;: 1.0
+  },
+  &quot;old&quot;: {
+   &quot;c&quot;: {
+    &quot;truncate_number&quot;: 0
+   },
+   &quot;overall_accuracy&quot;: 0.0
+  }
+ }
+}</pre></section>
+<section id="M10" class="anchor-target group"><h3>M10. Cost: 5 tasks x 200 attempts of the reference solution</h3><p><strong>Command</strong></p><pre>DEEPEVAL_TELEMETRY_OPT_OUT=1 python scripts/humaneval_compare.py --harness both</pre><p><strong>Captured output</strong></p><pre>{
+ &quot;cpu_count&quot;: 10,
+ &quot;new.cost&quot;: {
+  &quot;workers_1&quot;: {
+   &quot;outcome_totals&quot;: {
+    &quot;passed&quot;: 1000
+   },
+   &quot;per_sample_ms&quot;: 21.32,
+   &quot;per_task_s&quot;: 4.265,
+   &quot;seconds&quot;: 21.323
+  },
+  &quot;workers_8&quot;: {
+   &quot;outcome_totals&quot;: {
+    &quot;passed&quot;: 1000
+   },
+   &quot;per_sample_ms&quot;: 3.77,
+   &quot;per_task_s&quot;: 0.754,
+   &quot;seconds&quot;: 3.769
+  }
+ },
+ &quot;old.cost&quot;: {
+  &quot;c&quot;: {
+   &quot;below_zero&quot;: 0,
+   &quot;has_close_elements&quot;: 0,
+   &quot;mean_absolute_deviation&quot;: 0,
+   &quot;separate_paren_groups&quot;: 0,
+   &quot;truncate_number&quot;: 200
+  },
+  &quot;elapsed_s&quot;: 0.89,
+  &quot;files_left&quot;: [],
+  &quot;overall_accuracy&quot;: 0.2,
+  &quot;per_task_s&quot;: 0.0138,
+  &quot;seconds&quot;: 0.06898933299817145
+ }
+}</pre></section>
+<section id="M11" class="anchor-target group"><h3>M11. Dataset facts: tests define but never call the checking function; prompts carry imports and helpers</h3><p><strong>Command</strong></p><pre>python scripts/humaneval_phase0.py</pre><p><strong>Captured output</strong></p><pre>{
+ &quot;sample_test_text (HumanEval/2)&quot;: &quot;\n\nMETADATA = {\n    &#x27;author&#x27;: &#x27;jt&#x27;,\n    &#x27;dataset&#x27;: &#x27;test&#x27;\n}\n\n\ndef check(candidate):\n    assert candidate(3.5) == 0.5\n    assert abs(candidate(1.33) - 0.33) &lt; 1e-6\n    assert abs(candidate(123.456) - 0.456) &lt; 1e-6\n&quot;,
+ &quot;u1&quot;: {
+  &quot;repo_calls_appending_check&quot;: [],
+  &quot;tests_calling_check&quot;: 0,
+  &quot;tests_defining_check&quot;: 164
+ },
+ &quot;u2&quot;: {
+  &quot;import_lines&quot;: [
+   [
+    &quot;from typing import List&quot;,
+    16
+   ],
+   [
+    &quot;from typing import List, Tuple&quot;,
+    3
+   ],
+   [
+    &quot;from typing import List, Optional&quot;,
+    1
+   ],
+   [
+    &quot;from typing import List, Any&quot;,
+    1
+   ],
+   [
+    &quot;import math&quot;,
+    1
+   ]
+  ],
+  &quot;prompts_with_helper_functions&quot;: [
+   &quot;HumanEval/10&quot;,
+   &quot;HumanEval/32&quot;,
+   &quot;HumanEval/38&quot;,
+   &quot;HumanEval/50&quot;
+  ],
+  &quot;prompts_with_import_lines&quot;: 22
+ }
+}</pre></section>
+<section id="M12" class="anchor-target group"><h3>M12. Resource limits on this machine</h3><p><strong>Command</strong></p><pre>python -I -c &quot;import resource; resource.setrlimit(resource.RLIMIT_AS, (1&lt;&lt;30, 1&lt;&lt;30))&quot;
+# and, from the compare run, the limits the child accepted:</pre><p><strong>Captured output</strong></p><pre>ValueError: current limit exceeds maximum limit
+{
+ &quot;environment&quot;: &quot;macOS 26.6 (arm64), Python 3.12.16&quot;,
+ &quot;new.limits_applied&quot;: [
+  &quot;RLIMIT_CPU&quot;,
+  &quot;RLIMIT_FSIZE&quot;,
+  &quot;RLIMIT_NOFILE&quot;,
+  &quot;RLIMIT_NPROC&quot;
+ ]
+}</pre></section>
+<section id="M13" class="anchor-target group"><h3>M13. The unpinned dataset name no longer loads</h3><p><strong>Command</strong></p><pre>python -c &quot;from datasets import load_dataset; load_dataset(&#x27;openai_humaneval&#x27;)&quot;</pre><p><strong>Captured output</strong></p><pre>huggingface_hub.errors.HfUriError: Invalid HF URI &#x27;hf://datasets/openai_humaneval@7dce6050a7d6d172f3cc5c32aa97f52fa1a2e544/.huggingface.yaml&#x27;. Repository id must be &#x27;namespace/name&#x27;, got &#x27;openai_humaneval&#x27;.
+(datasets 5.0.1, huggingface_hub 1.16.1)</pre></section>
+<section id="M14" class="anchor-target group"><h3>M14. Test suite before and after</h3><p><strong>Command</strong></p><pre>git checkout 895258baa -- deepeval/benchmarks/human_eval/ &amp;&amp; pytest tests/test_benchmarks/test_benchmark_answer_scoring.py tests/test_benchmarks/test_logiqa.py tests/test_core/test_imports.py -q
+DEEPEVAL_TELEMETRY_OPT_OUT=1 pytest tests/test_benchmarks tests/test_core/test_imports.py -q</pre><p><strong>Captured output</strong></p><pre>29 passed in 0.30s
+54 passed, 1 skipped in 8.46s (skipped: test_docker_backend_blocks_writes_outside_temp_dir, docker not available)</pre></section>
+<section id="M15" class="anchor-target group"><h3>M15. Tasks reachable through the benchmark</h3><p><strong>Command</strong></p><pre>python scripts/humaneval_phase0.py</pre><p><strong>Captured output</strong></p><pre>{
+ &quot;duplicated_entry_points&quot;: [
+  &quot;add&quot;,
+  &quot;correct_bracketing&quot;,
+  &quot;solve&quot;,
+  &quot;sort_array&quot;,
+  &quot;sum_squares&quot;,
+  &quot;triangle_area&quot;
+ ],
+ &quot;entry_points_missing_from_enum&quot;: [
+  &quot;f&quot;
+ ],
+ &quot;enum_members&quot;: 157,
+ &quot;id&quot;: &quot;openai/openai_humaneval&quot;,
+ &quot;revision&quot;: &quot;7dce6050a7d6d172f3cc5c32aa97f52fa1a2e544&quot;,
+ &quot;rows&quot;: 164,
+ &quot;unique_entry_points&quot;: 158
+}</pre></section>
+<section id="M16" class="anchor-target group"><h3>M16. Repository search before the change: tests, docs and importers (U6, U7)</h3><p><strong>Command</strong></p><pre>python scripts/humaneval_phase0.py   # git grep at 895258baa</pre><p><strong>Captured output</strong></p><pre>{
+ &quot;u6&quot;: {
+  &quot;docs&quot;: [
+   &quot;docs/content/changelog/changelog-2024.mdx&quot;,
+   &quot;docs/content/changelog/changelog-2025.mdx&quot;,
+   &quot;docs/content/changelog/changelog-2026.mdx&quot;,
+   &quot;docs/content/docs/(benchmarks)/benchmarks-human-eval.mdx&quot;,
+   &quot;docs/content/docs/benchmarks-introduction.mdx&quot;
+  ],
+  &quot;tests&quot;: [
+   &quot;tests/test_core/test_imports.py:351:        HumanEval,&quot;,
+   &quot;tests/test_core/test_imports.py:369:    assert HumanEval is not None&quot;
+  ]
+ },
+ &quot;u7&quot;: {
+  &quot;importers&quot;: [
+   &quot;deepeval/benchmarks/__init__.py:6:from .human_eval.human_eval import HumanEval&quot;,
+   &quot;deepeval/benchmarks/__init__.py:25:    \&quot;HumanEval\&quot;,&quot;,
+   &quot;deepeval/benchmarks/tasks/__init__.py:5:from ..human_eval.human_eval import HumanEvalTask&quot;,
+   &quot;tests/test_core/test_imports.py:351:        HumanEval,&quot;,
+   &quot;tests/test_core/test_imports.py:369:    assert HumanEval is not None&quot;
+  ],
+  &quot;secure_exec_references&quot;: [
+   &quot;deepeval/benchmarks/human_eval/human_eval.py:14:def secure_exec(code_str, global_vars=None, local_vars=None):&quot;,
+   &quot;deepeval/benchmarks/human_eval/human_eval.py:206:                    secure_exec(full_code)&quot;
+  ]
+ }
+}</pre></section>
+<h2>Not verified (NOT VERIFIED)</h2><table><thead><tr><th>ID</th><th>Hypothesis</th><th>The one check that would settle it</th></tr></thead><tbody>
+<tr id="NV1" class="anchor-target"><th scope="row">NV1</th><td>Code inside the old harness could get around the trimmed list of built-ins and reach secrets, files or the network.</td><td><code>Not run, deliberately: we do not build or publish a bypass. The one check would be a reviewer attempting, inside a disposable container with only the canary set, to read the canary through the old harness&#x27;s allowed built-ins.</code></td></tr>
+<tr id="NV2" class="anchor-target"><th scope="row">NV2</th><td>The container backend blocks network, writes outside its folder, and runs as a non-root user as configured.</td><td><code>pytest tests/test_benchmarks/test_human_eval_sandbox.py -k docker   (on a machine with Docker; skipped here because Docker is not installed)</code></td></tr>
+<tr id="NV3" class="anchor-target"><th scope="row">NV3</th><td>On Linux, the memory cap stops an attempt that allocates too much.</td><td><code>On Linux: run_candidate(&#x27;b = bytearray(2 &lt;&lt; 30)&#x27;) and expect runtime_error.</code></td></tr>
+<tr id="NV4" class="anchor-target"><th scope="row">NV4</th><td>On Windows, the fallback (timeout, empty environment, temporary folder) works.</td><td><code>pytest tests/test_benchmarks/test_human_eval_sandbox.py   (on Windows)</code></td></tr>
+<tr id="NV5" class="anchor-target"><th scope="row">NV5</th><td>Scores for a well-known model land within its published pass@k range.</td><td><code>HumanEval(n=10).evaluate(model, k=1) with a model whose published HumanEval pass@1 is cited from its model card or paper. Not run: it needs a paid API key, and no published figure was checked.</code></td></tr>
+<tr id="NV6" class="anchor-target"><th scope="row">NV6</th><td>Some live model APIs return fewer attempts than requested (for example a provider-side cap on the number of samples).</td><td><code>Call generate_samples(prompt, n=200, temperature=0.8) on each provider and count the returned list.</code></td></tr>
+<tr id="NV7" class="anchor-target"><th scope="row">NV7</th><td>No code outside this repository imports the removed internal helper.</td><td><code>gh search code &quot;secure_exec&quot; &quot;deepeval&quot;</code></td></tr>
+<tr id="NV9" class="anchor-target"><th scope="row">NV9</th><td>A model that deliberately tries to fake a pass from inside its own process cannot do so.</td><td><code>An adversarial review of the launcher&#x27;s pass report (it protects the machine, not necessarily the score, against a hostile model).</code></td></tr>
+</tbody></table>
+<h2>Importers before the change (U7)</h2><pre>deepeval/benchmarks/__init__.py:6:from .human_eval.human_eval import HumanEval
+deepeval/benchmarks/__init__.py:25:    &quot;HumanEval&quot;,
+deepeval/benchmarks/tasks/__init__.py:5:from ..human_eval.human_eval import HumanEvalTask
+tests/test_core/test_imports.py:351:        HumanEval,
+tests/test_core/test_imports.py:369:    assert HumanEval is not None</pre><p>References to the removed helper at 895258baa:</p><pre>deepeval/benchmarks/human_eval/human_eval.py:14:def secure_exec(code_str, global_vars=None, local_vars=None):
+deepeval/benchmarks/human_eval/human_eval.py:206:                    secure_exec(full_code)</pre>
+<h2>Tests</h2><p>New file <code>tests/test_benchmarks/test_human_eval_sandbox.py</code> (offline; fixture <code>tests/test_benchmarks/fixtures/humaneval_mini.json</code>, 3 tasks from the pinned revision). Existing tests that touch HumanEval: <code>tests/test_core/test_imports.py</code>.</p>
+<pre>test_timeout_kills_infinite_loop_and_run_continues
+test_timeout_reported_by_runner
+test_sample_cannot_see_parent_environment
+test_env_allow_list_is_explicit
+test_relative_file_write_is_confined_to_deleted_temp_dir
+test_print_flood_is_capped
+test_premature_successful_exit_is_not_a_pass
+test_posix_limits_are_applied
+test_docker_command_is_locked_down
+test_docker_backend_blocks_writes_outside_temp_dir
+test_unknown_backend_rejected
+test_negative_control_scores_zero
+test_positive_control_scores_full_marks
+test_failures_are_classified
+test_ordinary_python_passes
+test_prompt_header_supplies_imports_and_helpers
+test_tuple_shaped_generate_samples_is_unwrapped
+test_fewer_samples_than_n_uses_returned_count
+test_no_samples_scores_zero
+test_overall_score_is_mean_pass_at_k_and_old_metric_is_kept
+test_constructor_stays_backward_compatible
+test_package_has_no_exec_eval_compile_or_dunder_import
+test_secure_exec_is_gone</pre>
+<h2>How to regenerate</h2><pre># from the repo root, with deepeval installed (pip install -e .) plus datasets and pytest
+export DEEPEVAL_TELEMETRY_OPT_OUT=1
+python scripts/humaneval_phase0.py                  # -&gt; data/phase0.json
+python scripts/humaneval_compare.py --harness old   # -&gt; data/baseline.json (old harness only)
+python scripts/humaneval_compare.py --harness both  # -&gt; data/results.json, data/results.js
+python reports/humaneval-sandbox/build.py           # -&gt; the 8 pages, data/results.js, section-8.md
+pytest tests/test_benchmarks/test_human_eval_sandbox.py -q</pre><p>data/rescan.json and data/captures.json are written by hand from the RubberDuck results and one-off commands recorded in M12 to M14.</p>
+</main>
+<footer>Generated from the measured data (2026-12-17, measured at commit 938c204bf). Evidence labels: SCAN, READ, MEASURED, NOT VERIFIED; see the <a href="index.html#legend">legend</a>. How to regenerate: see the <a href="appendix-code-map.html">appendix</a>.</footer>
+<script src="data/results.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

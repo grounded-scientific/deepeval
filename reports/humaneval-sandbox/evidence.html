@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Baseline evidence · HumanEval code execution report</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<nav class="nav" aria-label="Report pages"><div class="nav-inner"><span class="brand">HumanEval report</span><a href="index.html">Overview</a><a href="workflow-current.html">8.1 Current workflow</a><a href="problem.html">8.2 Why it is a bug and a vulnerability</a><a href="evidence.html" aria-current="page">Baseline evidence</a><a href="fix.html">8.3 Proposed fix</a><a href="verification.html">8.4 How we show it is better</a><a href="rollout.html">Rollout and owner decisions</a><a href="appendix-code-map.html">Appendix: code map (engineers)</a></div></nav>
+<main id="main">
+<div class="status"><span class="sev">CRITICAL (RubberDuck scan)</span><span class="state">Status: closed (re-scan confirmed)</span></div>
+<h1>Baseline evidence</h1>
+<p class="lede">What the old harness actually did with harmless test inputs.</p>
+<p>These are the baseline demonstrations against the old harness, read from the measured data. All of them used harmless stand-ins: a fake secret value, a temporary folder, and a loop under a time limit. Each ran in a separate process inside a throw-away temporary folder.</p><div id="evidence-cards"><noscript>These cards are drawn from the measured data and need JavaScript to display.</noscript></div><p class="section-no" id="data-stamp"></p>
+</main>
+<footer>Generated from the measured data (2026-12-17, measured at commit 938c204bf). Evidence labels: SCAN, READ, MEASURED, NOT VERIFIED; see the <a href="index.html#legend">legend</a>. How to regenerate: see the <a href="appendix-code-map.html">appendix</a>.</footer>
+<script src="data/results.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

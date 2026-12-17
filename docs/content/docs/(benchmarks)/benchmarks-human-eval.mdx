@@ -13,10 +13,24 @@ The **HumanEval** benchmark is a dataset designed to evaluate an LLM’s code ge
 
 ## Arguments
 
-There are **TWO** optional arguments when using the `HumanEval` benchmark:
+There are **FIVE** optional arguments when using the `HumanEval` benchmark:
 
 - [Optional] `tasks`: a list of tasks (`HumanEvalTask` enums), specifying which of the **164 programming tasks** to evaluate in the language model. By default, this is set to all tasks. Detailed descriptions of the `HumanEvalTask` enum can be found [here](#humaneval-tasks).
 - [Optional] `n`: the number of code generation samples for each task for model evaluation using the pass@k metric. This is set to **200 by default**. A more detailed description of the `pass@k` metric and `n` parameter can be found [here](#passk-metric).
+- [Optional] `timeout`: the number of seconds each generated sample may run before it is stopped and counted as a `timeout`. Defaults to `10`.
+- [Optional] `max_workers`: how many samples are run in parallel. Defaults to `min(8, CPU count)`, capped at `32`.
+- [Optional] `sandbox`: where generated code runs, either `"subprocess"` (default) or `"docker"`. See [how generated code is run](#how-generated-code-is-run).
+
+## How generated code is run
+
+`HumanEval` scores a model by **running the code it writes**, together with the dataset's unit tests. That code is untrusted. Each sample is therefore run in its own short-lived process, never inside your Python process, and every sample's outcome is recorded in `benchmark.outcomes` as one of `passed`, `assertion_failed`, `timeout`, `runtime_error`, `syntax_error` or `harness_error`.
+
+- `sandbox="subprocess"` (default) runs each sample in a fresh Python process with an **empty environment** (your API keys are not passed on), a temporary working directory that is deleted afterwards, a hard timeout, and on Linux and macOS limits on CPU time, file size, open files and process count. On Linux memory is capped as well; macOS does not enforce memory limits. On Windows only the timeout, empty environment and temporary directory apply.
+- `sandbox="docker"` runs each sample in a throw-away container with no network, a read-only filesystem, all capabilities dropped, a non-root user, and process and memory limits. It needs a working `docker` command.
+
+:::caution
+The `"subprocess"` backend is **not a complete security boundary**. The sample runs as your operating-system user, so hostile code can still read files you can read (for example credential files in your home directory), open network connections, and write anywhere you can write. **Use `sandbox="docker"` when evaluating models you do not trust**, and on Windows.
+:::
 
 :::caution
 By default, each task will be evaluated 200 times, as specified by `n`, the number of code generation samples. This means your LLM is being invoked **200 times on the same prompt** by default.
@@ -62,7 +76,11 @@ class GPT4Model(DeepEvalBaseLLM):
 gpt_4 = GPT4Model()
 ```
 
-The `overall_score` for this benchmark ranges from 0 to 1, where 1 signifies perfect performance and 0 indicates no correct answers. The model's score, based on the **pass@k** metric, is calculated by determining the proportion of code generations for which the model passes all the test cases (7.7 test cases average per problem) for at least k samples in relation to the total number of questions.
+The `overall_score` for this benchmark ranges from 0 to 1, where 1 signifies perfect performance and 0 indicates no correct answers. It is the **mean pass@k across tasks**: for each task, pass@k estimates the probability that at least one of k samples passes all the test cases (7.7 test cases average per problem), and `overall_score` averages that over the tasks evaluated. The share of tasks with at least one passing sample, which earlier versions reported as the overall score, is available as `benchmark.any_pass_rate`.
+
+:::note
+Each sample is judged by running the dataset's `check` function against it. Earlier versions did not call `check`, so any sample that merely defined a function passed, and they reported the share of tasks with any passing sample rather than the mean pass@k. Scores from those versions are not comparable with current ones.
+:::
 
 ## Pass@k Metric
 

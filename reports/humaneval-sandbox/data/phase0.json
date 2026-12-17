@@ -1,0 +1,95 @@
+{
+  "command": "python scripts/humaneval_phase0.py",
+  "searched_ref": "895258baa",
+  "dataset": {
+    "id": "openai/openai_humaneval",
+    "revision": "7dce6050a7d6d172f3cc5c32aa97f52fa1a2e544",
+    "rows": 164,
+    "unique_entry_points": 158,
+    "duplicated_entry_points": [
+      "add",
+      "correct_bracketing",
+      "solve",
+      "sort_array",
+      "sum_squares",
+      "triangle_area"
+    ],
+    "enum_members": 157,
+    "entry_points_missing_from_enum": [
+      "f"
+    ]
+  },
+  "u1": {
+    "tests_defining_check": 164,
+    "tests_calling_check": 0,
+    "sample_test_text": "\n\nMETADATA = {\n    'author': 'jt',\n    'dataset': 'test'\n}\n\n\ndef check(candidate):\n    assert candidate(3.5) == 0.5\n    assert abs(candidate(1.33) - 0.33) < 1e-6\n    assert abs(candidate(123.456) - 0.456) < 1e-6\n",
+    "repo_calls_appending_check": []
+  },
+  "u2": {
+    "prompts_with_import_lines": 22,
+    "import_lines": [
+      [
+        "from typing import List",
+        16
+      ],
+      [
+        "from typing import List, Tuple",
+        3
+      ],
+      [
+        "from typing import List, Optional",
+        1
+      ],
+      [
+        "from typing import List, Any",
+        1
+      ],
+      [
+        "import math",
+        1
+      ]
+    ],
+    "prompts_with_helper_functions": [
+      "HumanEval/10",
+      "HumanEval/32",
+      "HumanEval/38",
+      "HumanEval/50"
+    ]
+  },
+  "u6": {
+    "tests": [
+      "tests/test_core/test_imports.py:351:        HumanEval,",
+      "tests/test_core/test_imports.py:369:    assert HumanEval is not None"
+    ],
+    "docs": [
+      "docs/content/changelog/changelog-2024.mdx",
+      "docs/content/changelog/changelog-2025.mdx",
+      "docs/content/changelog/changelog-2026.mdx",
+      "docs/content/docs/(benchmarks)/benchmarks-human-eval.mdx",
+      "docs/content/docs/benchmarks-introduction.mdx"
+    ]
+  },
+  "u7": {
+    "importers": [
+      "deepeval/benchmarks/__init__.py:6:from .human_eval.human_eval import HumanEval",
+      "deepeval/benchmarks/__init__.py:25:    \"HumanEval\",",
+      "deepeval/benchmarks/tasks/__init__.py:5:from ..human_eval.human_eval import HumanEvalTask",
+      "tests/test_core/test_imports.py:351:        HumanEval,",
+      "tests/test_core/test_imports.py:369:    assert HumanEval is not None"
+    ],
+    "secure_exec_references": [
+      "deepeval/benchmarks/human_eval/human_eval.py:14:def secure_exec(code_str, global_vars=None, local_vars=None):",
+      "deepeval/benchmarks/human_eval/human_eval.py:206:                    secure_exec(full_code)"
+    ]
+  },
+  "u5_generate_samples": [
+    "deepeval/models/llms/gateway_model.py:441:    def generate_samples(",
+    "deepeval/models/llms/gateway_model.py:447:    ) -> Tuple[List[str], Optional[float]]:",
+    "deepeval/models/llms/gateway_model.py:456:    ) -> Tuple[List[str], Optional[float]]:",
+    "deepeval/models/llms/litellm_model.py:218:    def generate_samples(",
+    "deepeval/models/llms/litellm_model.py:224:    ) -> Tuple[List[str], Optional[float]]:",
+    "deepeval/models/llms/litellm_model.py:233:    ) -> Tuple[List[str], Optional[float]]:",
+    "deepeval/models/llms/openai_model.py:384:    def generate_samples(",
+    "deepeval/models/llms/openai_model.py:390:    ) -> list[str]:"
+  ]
+}

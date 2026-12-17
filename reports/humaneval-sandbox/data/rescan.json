@@ -1,0 +1,83 @@
+{
+  "finding": {
+    "id": "V-04",
+    "title": "Dangerous Builtin",
+    "severity": "Critical",
+    "rules": [
+      "DANGEROUS_BUILTIN",
+      "TAINTED_FLOW"
+    ],
+    "scanned_commit": "895258baaa72f63be9d1970814499b84b157e29d",
+    "locations": [
+      {
+        "path": "deepeval/benchmarks/human_eval/human_eval.py",
+        "line": 71,
+        "code": "\"math\": __import__(\"math\"),"
+      },
+      {
+        "path": "deepeval/benchmarks/human_eval/human_eval.py",
+        "line": 80,
+        "code": "exec(compiled_code, safe_globals, local_vars)"
+      }
+    ]
+  },
+  "confirm_before": {
+    "tool": "rubberduck-semantic-intelligence load_code(repo='grounded-scientific/deepeval', commit='895258baa', file_paths=['deepeval/benchmarks/human_eval/human_eval.py']) + analyze_code",
+    "claim": "clm_388104ac09524949",
+    "receipt": "rcpt_950b98b94f2c43e6",
+    "result": "sink.command_execution 'exec' at human_eval.py:80; secure_exec reached from predict at human_eval.py:206"
+  },
+  "rescan_after": {
+    "status": "confirmed: finding closed",
+    "tool": "rubberduck-semantic-intelligence load_code(repo='grounded-scientific/deepeval', commit='4097f33020e9e32d17f1b51b67082cc75a88a951', file_paths=[human_eval.py, sandbox.py]) + analyze_code",
+    "files": [
+      {
+        "path": "deepeval/benchmarks/human_eval/human_eval.py",
+        "scope": "exact committed file at 4097f330",
+        "claim": "clm_281f7b08354a4893",
+        "receipt": "rcpt_b3cacc34666a4233",
+        "result": "no sink.command_execution and no exec/compile/__import__ reported (before the fix: sink.command_execution 'exec' at line 80)"
+      },
+      {
+        "path": "deepeval/benchmarks/human_eval/sandbox.py",
+        "scope": "exact committed file at 4097f330",
+        "claim": "clm_2dcc7d060a014561",
+        "receipt": "rcpt_0da2fdcc3fd14be8",
+        "result": "no code-evaluation sink reported; 'program' flows only within run_candidate (lines 340-379), where it is written to a file"
+      }
+    ],
+    "earlier_partial": [
+      "clm_d5c7140b4e44495e",
+      "clm_3f4c5ac88f3c475f"
+    ],
+    "pending": ""
+  },
+  "repository_scan": {
+    "tool": "rubberduck-codebase-intelligence detailed_repo_analysis(repo='grounded-scientific/deepeval', branch='fix/humaneval-sandbox', commit='4097f33020e9e32d17f1b51b67082cc75a88a951', profiles=['bugs_vulnerabilities'])",
+    "instance": "grounded-scientific__deepeval_4097f330_prof06941a688dde",
+    "result": "V-04 not reported: 0 DANGEROUS_BUILTIN and 0 TAINTED_FLOW findings in deepeval/benchmarks/ (the 13 DANGEROUS_BUILTIN hits repo-wide are all in tests/ and typescript/test/ integration apps).",
+    "new_findings_in_changed_package_files": [
+      {
+        "finding": "UNSAFE_FUNCTION (HIGH) sandbox.py:442 subprocess.Popen",
+        "assessment": "Intended: this is the isolation mechanism. argv is fixed (interpreter, -I, -c, fixed launcher, numeric limits); the model's text is only written to a file. RubberDuck's taint analysis: no taint source reaches this sink."
+      },
+      {
+        "finding": "UNSAFE_FUNCTION (MEDIUM) sandbox.py:468 subprocess.run (docker kill)",
+        "assessment": "Intended: fixed argv with a generated container name."
+      },
+      {
+        "finding": "SILENT_EXCEPTION (MEDIUM) sandbox.py:332, :486",
+        "assessment": "Intended: killing a process group that has already exited raises ProcessLookupError; nothing to roll back."
+      },
+      {
+        "finding": "PLACEHOLDER_LITERAL (LOW) human_eval.py:55, sandbox.py:352",
+        "assessment": "False positive: docstrings."
+      },
+      {
+        "finding": "UNRESOLVED_IMPORT (HIGH) human_eval.py: datasets",
+        "assessment": "Pre-existing: the old code imported datasets the same way; it is an optional dependency, not declared in pyproject."
+      }
+    ],
+    "new_findings_in_dev_only_files": "scripts/humaneval_compare.py runs the OLD secure_exec on purpose to measure the baseline (child process, throw-away temp dir, canaries only) and launches workers with a fixed argv; report assets get XSS/REGEX_DOS hints on escaped innerHTML and simple regexes over the report's own text. Not shipped in the package."
+  }
+}
