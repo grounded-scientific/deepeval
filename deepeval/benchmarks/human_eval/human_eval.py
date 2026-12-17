@@ -1,3 +1,7 @@
+import os
+import warnings
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from typing import List, Optional, Dict
 
 from deepeval.dataset import Golden
@@ -8,79 +12,76 @@ from deepeval.benchmarks.base_benchmark import (
 from deepeval.models import DeepEvalBaseLLM
 from deepeval.benchmarks.human_eval.task import HumanEvalTask
 from deepeval.benchmarks.human_eval.template import HumanEvalTemplate
+from deepeval.benchmarks.human_eval.sandbox import (
+    DEFAULT_TIMEOUT,
+    SANDBOX_BACKENDS,
+    CandidateResult,
+    run_candidate,
+)
 from deepeval.telemetry import capture_benchmark_run
 
 
-def secure_exec(code_str, global_vars=None, local_vars=None):
-    """Securely execute code with restricted globals and locals."""
-    if global_vars is None:
-        global_vars = {}
-    if local_vars is None:
-        local_vars = {}
+# Pinned revision of the HuggingFace dataset. The dataset's test text is
+# pasted into the program that is run, so it is treated as untrusted input:
+# pinning stops a changed upstream dataset from silently changing what runs.
+DATASET_ID = "openai/openai_humaneval"
+DATASET_REVISION = "7dce6050a7d6d172f3cc5c32aa97f52fa1a2e544"
 
-    # Create a restricted globals dictionary with only safe built-ins
-    safe_globals = {
-        "__builtins__": {
-            "abs": abs,
-            "all": all,
-            "any": any,
-            "bin": bin,
-            "bool": bool,
-            "chr": chr,
-            "dict": dict,
-            "enumerate": enumerate,
-            "filter": filter,
-            "float": float,
-            "hex": hex,
-            "int": int,
-            "len": len,
-            "list": list,
-            "map": map,
-            "max": max,
-            "min": min,
-            "oct": oct,
-            "ord": ord,
-            "pow": pow,
-            "range": range,
-            "reversed": reversed,
-            "round": round,
-            "set": set,
-            "sorted": sorted,
-            "str": str,
-            "sum": sum,
-            "tuple": tuple,
-            "zip": zip,
-            "Exception": Exception,
-            "ValueError": ValueError,
-            "TypeError": TypeError,
-            "IndexError": IndexError,
-            "KeyError": KeyError,
-            "AssertionError": AssertionError,
-            "StopIteration": StopIteration,
-            "isinstance": isinstance,
-            "hasattr": hasattr,
-            "getattr": getattr,
-            "type": type,
-            "hash": hash,
-            "frozenset": frozenset,
-            "repr": repr,
-            "print": print,
-            "True": True,
-            "False": False,
-            "None": None,
-            "math": __import__("math"),
-        }
-    }
-    safe_globals.update(global_vars)
+_MAX_WORKERS_CAP = 32
 
-    try:
-        # Compile the code first to validate syntax
-        compiled_code = compile(code_str, "<string>", "exec")
-        # Execute with restricted environment
-        exec(compiled_code, safe_globals, local_vars)
-        return local_vars
-    except Exception as e:
-        raise e
+
+def _prompt_header(prompt: str, entry_point: str) -> str:
+    """Return the part of the dataset prompt that precedes the entry function.
+
+    This holds the imports (e.g. ``from typing import List``) and any helper
+    functions the task relies on. The model is told to output only the
+    function, so without this header annotations such as ``List[int]`` fail
+    with ``NameError`` before any test runs.
+    """
+    marker = f"def {entry_point}("
+    idx = prompt.find(marker)
+    if idx == -1:
+        return "\n".join(
+            line
+            for line in prompt.splitlines()
+            if line.startswith(("import ", "from "))
+        )
+    return prompt[:idx]
+
+
+def build_program(
+    prompt: str, completion: str, test: str, entry_point: str
+) -> str:
+    """Assemble the program that is judged for one sample.
+
+    header from the prompt + the model's function + the dataset's test text +
+    an explicit ``check(<entry_point>)`` call. The dataset's test text only
+    defines ``check``; without the call no test would run.
+    """
+    completion = completion if isinstance(completion, str) else ""
+    return (
+        _prompt_header(prompt, entry_point).rstrip()
+        + "\n\n"
+        + completion
+        + "\n\n"
+        + test
+        + f"\n\ncheck({entry_point})\n"
+    )
+
+
+def _normalise_samples(samples) -> list:
+    """Accept both return shapes of ``generate_samples``.
+
+    Some model classes return a list of strings, others ``(list, cost)``.
+    """
+    if (
+        isinstance(samples, tuple)
+        and len(samples) == 2
+        and isinstance(samples[0], (list, tuple))
+        and (samples[1] is None or isinstance(samples[1], (int, float)))
+    ):
+        samples = samples[0]
+    return list(samples or [])
 
 
 class HumanEval(DeepEvalBaseBenchmark):
@@ -89,8 +90,27 @@ class HumanEval(DeepEvalBaseBenchmark):
         tasks: List[HumanEvalTask] = None,
         n: int = 200,
         verbose_mode: bool = False,
+        *,
+        timeout: float = DEFAULT_TIMEOUT,
+        max_workers: Optional[int] = None,
+        sandbox: str = "subprocess",
         **kwargs,
     ):
+        """
+        Args:
+            tasks, n, verbose_mode: unchanged.
+            timeout: wall-clock seconds each sample may run before it is
+                killed and counted as ``timeout``.
+            max_workers: samples run in parallel (default
+                ``min(8, cpu_count)``, capped at 32).
+            sandbox: ``"subprocess"`` (default) runs each sample in its own
+                short-lived Python process with an empty environment, a
+                temporary working directory, a timeout and (on POSIX)
+                resource limits. It is NOT a complete security boundary: the
+                process runs as your OS user and can read files you can read.
+                ``"docker"`` runs each sample in a locked-down container and
+                is recommended for models you do not trust.
+        """
         from deepeval.scorer import Scorer
         import pandas as pd
 
@@ -107,6 +127,23 @@ class HumanEval(DeepEvalBaseBenchmark):
         self.task_scores: Optional[pd.DataFrame] = None
         self.overall_score: Optional[float] = None
         self.verbose_mode: bool = verbose_mode
+        if sandbox not in SANDBOX_BACKENDS:
+            raise ValueError(
+                f"sandbox must be one of {SANDBOX_BACKENDS}, got {sandbox!r}"
+            )
+        if timeout is None or timeout <= 0:
+            raise ValueError("timeout must be a positive number of seconds")
+        self.timeout = float(timeout)
+        self.sandbox = sandbox
+        default_workers = min(8, os.cpu_count() or 1)
+        self.max_workers = max(
+            1, min(_MAX_WORKERS_CAP, max_workers or default_workers)
+        )
+        # Per task: how many samples ended in each status
+        # (passed, assertion_failed, timeout, runtime_error, syntax_error,
+        # harness_error), and the per-sample results.
+        self.outcomes: Dict[str, Counter] = {}
+        self.sample_results: Dict[str, List[CandidateResult]] = {}
 
     def evaluate(
         self, model: DeepEvalBaseLLM, *args, k: int = 1, **kwargs
@@ -196,25 +233,53 @@ class HumanEval(DeepEvalBaseBenchmark):
                 input=golden.input,
                 task=task,
             )
-            functions = model.generate_samples(
-                prompt=prompt, n=self.n, temperature=self.temperature
+            functions = _normalise_samples(
+                model.generate_samples(
+                    prompt=prompt, n=self.n, temperature=self.temperature
+                )
             )
-            c = 0
-            for function in functions:
-                try:
-                    full_code = function + "\n" + golden.expected_output
-                    secure_exec(full_code)
-                    c += 1
-                except AssertionError:
-                    pass
-                except Exception:
-                    pass
+            if len(functions) != self.n:
+                warnings.warn(
+                    f"HumanEval task {task.value}: model returned "
+                    f"{len(functions)} samples, expected n={self.n}; pass@k "
+                    "uses the number actually returned.",
+                    stacklevel=2,
+                )
+            results = self._run_samples(task, golden, functions)
+            c = sum(1 for r in results if r.passed)
             self.c[task.value] = c
             self.functions[task.value] = functions
+            self.outcomes[task.value] = Counter(r.status for r in results)
+            self.sample_results[task.value] = results
 
-        # Define Metric
-        score = self.scorer.pass_at_k(self.n, c, k)
+        # Define Metric: pass@k over the samples actually evaluated.
+        n_eff = len(functions)
+        if n_eff == 0:
+            score = 0.0
+        else:
+            score = self.scorer.pass_at_k(n_eff, c, min(k, n_eff))
         return {"prediction": functions, "score": score}
+
+    def _run_samples(
+        self, task: HumanEvalTask, golden: Golden, functions: List[str]
+    ) -> List[CandidateResult]:
+        programs = [
+            build_program(
+                golden.input, function, golden.expected_output, task.value
+            )
+            for function in functions
+        ]
+        if not programs:
+            return []
+
+        def run(program: str) -> CandidateResult:
+            return run_candidate(
+                program, timeout=self.timeout, sandbox=self.sandbox
+            )
+
+        workers = min(self.max_workers, len(programs))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            return list(pool.map(run, programs))
 
     def load_benchmark_dataset(self, task: HumanEvalTask) -> List[Golden]:
         from datasets import load_dataset
@@ -223,7 +288,7 @@ class HumanEval(DeepEvalBaseBenchmark):
         if self.dataset:
             dataset = self.dataset
         else:
-            dataset = load_dataset("openai_humaneval")
+            dataset = load_dataset(DATASET_ID, revision=DATASET_REVISION)
             self.dataset = dataset
 
         # Filter tasks
